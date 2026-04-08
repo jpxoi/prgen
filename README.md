@@ -2,7 +2,24 @@
 
 Generate a pull request title and description from `git diff` and commit history.
 
+**Author:** Jean Paul Fernandez · [github.com/jpxoi/prgen](https://github.com/jpxoi/prgen)
+
+Licensed under the [MIT License](LICENSE) (copyright notice must be preserved in copies).
+
+## Requirements
+
+- **Python** 3.10+
+- **`git`** on your `PATH` (install Git and ensure `git` works in a terminal)
+
 ## Install
+
+From [PyPI](https://pypi.org/project/prgen/) (after you publish):
+
+```bash
+pip install prgen
+# or
+uv tool install prgen
+```
 
 From a clone (installs all dependencies):
 
@@ -15,6 +32,13 @@ Formatting / lint (see `[tool.ruff]` in `pyproject.toml`):
 ```bash
 uv run ruff format .
 uv run ruff check .
+```
+
+### Publish (maintainers)
+
+```bash
+uv build
+uv publish
 ```
 
 ## Setup
