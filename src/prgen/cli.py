@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import getpass
 import os
 import re
@@ -8,8 +7,10 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+import typer
+
 from prgen.config import load_prgen_env, set_user_key, unset_user_key, user_config_path
-from prgen.defaults import ModelTier, model_for_tier
+from prgen.defaults import ModelTier, ProviderChoice, model_for_tier
 from prgen.git_utils import GitRefError, get_commits, get_diff, git_repo_root, verify_base_ref
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.providers.gemini_provider import GeminiProvider
@@ -24,8 +25,10 @@ def _prog_version() -> str:
         return "0.0.0"
 
 
-class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
-    """Show default values in --help."""
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"prgen {_prog_version()}")
+        raise typer.Exit(0)
 
 
 def _api_key_setup_hint() -> str:
@@ -83,126 +86,7 @@ def run_interactive_config() -> int:
     return 0
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="prgen",
-        description=(
-            "Summarize the current branch vs --base into a PR title and description "
-            "(from git diff and commit messages)."
-        ),
-        formatter_class=_HelpFormatter,
-    )
-    parser.add_argument(
-        "--version",
-        action="version",
-        version=f"%(prog)s {_prog_version()}",
-    )
-
-    git_grp = parser.add_argument_group("git")
-    git_grp.add_argument(
-        "-C",
-        "--repo",
-        type=Path,
-        metavar="PATH",
-        default=None,
-        help="Run git commands in this directory (default: cwd).",
-    )
-    git_grp.add_argument(
-        "--base",
-        default="origin/main",
-        help="Ref for git diff/log vs HEAD (see git diff BASE...HEAD).",
-    )
-
-    model_grp = parser.add_argument_group("model")
-    model_grp.add_argument(
-        "--provider",
-        choices=("auto", "openai", "gemini"),
-        default="auto",
-        help="LLM API: openai, gemini, or auto (prefers Gemini when both keys exist in config).",
-    )
-    model_grp.add_argument(
-        "--tier",
-        choices=("default", "pro"),
-        default="default",
-        metavar="TIER",
-        help="Model preset (default | pro; see prgen.defaults).",
-    )
-    model_grp.add_argument(
-        "--model",
-        default=None,
-        metavar="ID",
-        help="Override model id (ignores --tier).",
-    )
-
-    parser.add_argument(
-        "--context",
-        default="none",
-        metavar="TEXT",
-        help="Extra text merged into the prompt.",
-    )
-
-    sub = parser.add_subparsers(
-        dest="cmd",
-        required=False,
-        metavar="COMMAND",
-        help="config — store API keys in ~/.config/prgen/config.json",
-    )
-    p_cfg = sub.add_parser(
-        "config",
-        prog="prgen config",
-        description=(
-            "API keys live in ~/.config/prgen/config.json. "
-            "Run `prgen config` with no subcommand to enter them interactively."
-        ),
-        formatter_class=_HelpFormatter,
-    )
-    cfg_sub = p_cfg.add_subparsers(
-        dest="cfg_action",
-        required=False,
-        metavar="ACTION",
-        help="set | unset | path (omit = interactive)",
-    )
-
-    p_set = cfg_sub.add_parser("set", help="Set KEY in the JSON config file")
-    p_set.add_argument("key", help="OPENAI_API_KEY or GOOGLE_API_KEY")
-    p_set.add_argument(
-        "value",
-        help="Secret, or '-' to read from stdin",
-    )
-
-    p_unset = cfg_sub.add_parser("unset", help="Remove KEY from the JSON config file")
-    p_unset.add_argument("key")
-
-    cfg_sub.add_parser("path", help="Print the JSON config file path")
-
-    return parser
-
-
-def _dispatch_config(args: argparse.Namespace) -> int:
-    """Handle prgen config [ACTION]. No ACTION => interactive."""
-    if getattr(args, "cfg_action", None) is None:
-        return run_interactive_config()
-
-    try:
-        if args.cfg_action == "set":
-            val = args.value
-            if val == "-":
-                val = sys.stdin.read()
-            val = val.strip("\n\r")
-            path = set_user_key(args.key, val)
-            print(f"Wrote {args.key} to {path}", file=sys.stderr)
-        elif args.cfg_action == "unset":
-            path = unset_user_key(args.key)
-            print(f"Removed {args.key} from {path}", file=sys.stderr)
-        elif args.cfg_action == "path":
-            print(user_config_path())
-    except ValueError as exc:
-        print(f"prgen: {exc}", file=sys.stderr)
-        return 1
-    return 0
-
-
-def resolve_credentials(provider: str) -> tuple[str, str]:
+def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
     """Return (backend, api_key). Raises ValueError if misconfigured."""
     openai_key = os.getenv("OPENAI_API_KEY")
     google_key = os.getenv("GOOGLE_API_KEY")
@@ -227,17 +111,19 @@ def resolve_credentials(provider: str) -> tuple[str, str]:
     raise ValueError("No API keys configured.\n\n" + _api_key_setup_hint())
 
 
-def main() -> int:
-    parser = _build_parser()
-    args = parser.parse_args()
-
-    if getattr(args, "cmd", None) == "config":
-        return _dispatch_config(args)
-
+def run_summarize(
+    *,
+    repo: Path | None,
+    base: str,
+    provider: ProviderChoice,
+    tier: ModelTier,
+    model: str | None,
+    context: str,
+) -> int:
     git_cwd: Path | None = None
-    if args.repo is not None:
+    if repo is not None:
         try:
-            git_cwd = git_repo_root(args.repo)
+            git_cwd = git_repo_root(repo)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -248,33 +134,32 @@ def main() -> int:
         return 1
 
     try:
-        backend, api_key = resolve_credentials(args.provider)
+        backend, api_key = resolve_credentials(provider)
     except ValueError as exc:
         print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
-    tier: ModelTier = args.tier
-    if args.model is not None:
-        model = args.model
+    if model is not None:
+        model_id = model
     else:
-        model = model_for_tier(
+        model_id = model_for_tier(
             "openai" if backend == "openai" else "gemini",
             tier,
         )
 
     try:
         try:
-            verify_base_ref(args.base, cwd=git_cwd)
+            verify_base_ref(base, cwd=git_cwd)
         except GitRefError as exc:
             print(f"prgen: {exc}", file=sys.stderr)
             return 1
 
-        diff = get_diff(args.base, cwd=git_cwd)
-        commits = get_commits(args.base, cwd=git_cwd)
+        diff = get_diff(base, cwd=git_cwd)
+        commits = get_commits(base, cwd=git_cwd)
 
         if not diff and not commits:
             print(
-                f"No commits or file changes vs {args.base}. Adjust --base or make changes.",
+                f"No commits or file changes vs {base}. Adjust --base or make changes.",
                 file=sys.stderr,
             )
             return 1
@@ -284,14 +169,14 @@ def main() -> int:
             template=template,
             diff=diff,
             commits=commits,
-            additional_context=args.context,
+            additional_context=context,
         )
 
         with loading():
             if backend == "openai":
-                output = OpenAIProvider(api_key=api_key, model=model).generate(prompt)
+                output = OpenAIProvider(api_key=api_key, model=model_id).generate(prompt)
             else:
-                output = GeminiProvider(api_key=api_key, model=model).generate(prompt)
+                output = GeminiProvider(api_key=api_key, model=model_id).generate(prompt)
 
         summary = extract_tag(output, "summary")
         body = extract_tag(output, "body")
@@ -311,3 +196,128 @@ def main() -> int:
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+
+
+app = typer.Typer(
+    name="prgen",
+    help="PR title and body from git diff and commits vs --base.",
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
+
+config_app = typer.Typer(
+    name="config",
+    help="API keys (~/.config/prgen/config.json); no subcommand = interactive prompts.",
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
+app.add_typer(config_app, name="config")
+
+
+@app.callback()
+def _root(
+    ctx: typer.Context,
+    _version: bool = typer.Option(
+        False,
+        "--version",
+        callback=_version_callback,
+        is_eager=True,
+        help="Print version.",
+    ),
+    repo: Path | None = typer.Option(
+        None,
+        "-C",
+        "--repo",
+        metavar="PATH",
+        help="Git working tree (git -C). Defaults to the current working directory.",
+    ),
+    base: str = typer.Option(
+        "origin/main",
+        "--base",
+        help="Merge base for diff/log vs HEAD.",
+    ),
+    provider: ProviderChoice = typer.Option(
+        "auto",
+        "--provider",
+        help="LLM: auto|openai|gemini (auto prefers Gemini if both keys).",
+    ),
+    tier: ModelTier = typer.Option(
+        "default",
+        "--tier",
+        metavar="TIER",
+        help="Model tier: default|pro.",
+    ),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        metavar="ID",
+        help="Model id (overrides --tier).",
+    ),
+    context: str = typer.Option(
+        "none",
+        "--context",
+        metavar="TEXT",
+        help="Extra prompt text.",
+    ),
+) -> None:
+    if ctx.invoked_subcommand is not None:
+        return
+    raise typer.Exit(
+        run_summarize(
+            repo=repo,
+            base=base,
+            provider=provider,
+            tier=tier,
+            model=model,
+            context=context,
+        )
+    )
+
+
+@config_app.callback()
+def _config_entry(ctx: typer.Context) -> None:
+    if ctx.invoked_subcommand is not None:
+        return
+    raise typer.Exit(run_interactive_config())
+
+
+@config_app.command("set", help="Set KEY to VALUE in config JSON.")
+def _config_set(
+    key: str = typer.Argument(help="OPENAI_API_KEY or GOOGLE_API_KEY"),
+    value: str = typer.Argument(help="Value; use - for stdin"),
+) -> None:
+    try:
+        val = value
+        if val == "-":
+            val = sys.stdin.read()
+        val = val.strip("\n\r")
+        path = set_user_key(key, val)
+        print(f"Wrote {key} to {path}", file=sys.stderr)
+    except ValueError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+
+
+@config_app.command("unset", help="Remove KEY from config JSON.")
+def _config_unset(
+    key: str = typer.Argument(help="OPENAI_API_KEY or GOOGLE_API_KEY"),
+) -> None:
+    try:
+        path = unset_user_key(key)
+        print(f"Removed {key} from {path}", file=sys.stderr)
+    except ValueError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+
+
+@config_app.command("path", help="Print config file path.")
+def _config_path() -> None:
+    typer.echo(user_config_path())
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()

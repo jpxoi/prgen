@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 ModelTier = Literal["default", "pro"]
+ProviderChoice = Literal["auto", "openai", "gemini"]
 
 OPENAI_MODELS: dict[ModelTier, str] = {
     "default": "gpt-5.4-mini",
