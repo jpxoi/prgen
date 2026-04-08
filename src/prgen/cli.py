@@ -5,6 +5,7 @@ import re
 import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Annotated, cast
 
 import typer
 from click.core import ParameterSource
@@ -15,6 +16,7 @@ from rich.prompt import Prompt
 from rich.table import Table
 from rich.text import Text
 
+from prgen.api_errors import Backend, format_provider_error
 from prgen.config import (
     PersistedConfigKey,
     load_prgen_env,
@@ -34,8 +36,6 @@ from prgen.git_utils import (
     verify_base_ref,
 )
 from prgen.prompting import build_prompt, load_prompt_template
-from prgen.providers.gemini_provider import GeminiProvider
-from prgen.providers.openai_provider import OpenAIProvider
 from prgen.ui import loading, print_pr_summary
 
 
@@ -74,9 +74,7 @@ def _print_config_table(console: Console) -> None:
     for key, val, is_secret in rows:
         if is_secret:
             value_cell = (
-                Text("set", style="green bold")
-                if val == "set"
-                else Text("unset", style="yellow")
+                Text("set", style="green bold") if val == "set" else Text("unset", style="yellow")
             )
         elif val == "unset":
             value_cell = Text("unset", style="dim")
@@ -237,15 +235,13 @@ def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
     if provider == "openai":
         if not openai_key:
             raise ValueError(
-                "Missing OPENAI_API_KEY (--provider openai).\n\n"
-                + _api_key_setup_hint()
+                "Missing OPENAI_API_KEY (--provider openai).\n\n" + _api_key_setup_hint()
             )
         return "openai", openai_key
     if provider == "gemini":
         if not google_key:
             raise ValueError(
-                "Missing GOOGLE_API_KEY (--provider gemini).\n\n"
-                + _api_key_setup_hint()
+                "Missing GOOGLE_API_KEY (--provider gemini).\n\n" + _api_key_setup_hint()
             )
         return "gemini", google_key
 
@@ -317,15 +313,25 @@ def run_summarize(
             additional_context=context,
         )
 
-        with loading(model=model_id):
-            if backend == "openai":
-                output = OpenAIProvider(api_key=api_key, model=model_id).generate(
-                    prompt
-                )
-            else:
-                output = GeminiProvider(api_key=api_key, model=model_id).generate(
-                    prompt
-                )
+        try:
+            with loading(model=model_id):
+                if backend == "openai":
+                    from prgen.providers.openai_provider import OpenAIProvider
+
+                    output = OpenAIProvider(api_key=api_key, model=model_id).generate(prompt)
+                else:
+                    from prgen.providers.gemini_provider import GeminiProvider
+
+                    output = GeminiProvider(api_key=api_key, model=model_id).generate(prompt)
+        except ImportError as exc:
+            print(f"prgen: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(
+                f"prgen: {format_provider_error(exc, backend=cast(Backend, backend))}",
+                file=sys.stderr,
+            )
+            return 1
 
         summary = extract_tag(output, "summary")
         body = extract_tag(output, "body")
@@ -340,7 +346,7 @@ def run_summarize(
         return 0
 
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
 
@@ -366,65 +372,70 @@ app.add_typer(config_app, name="config")
 @app.callback()
 def _root(
     ctx: typer.Context,
-    _version: bool = typer.Option(
-        False,
-        "--version",
-        callback=_version_callback,
-        is_eager=True,
-        help="Print version.",
-    ),
-    repo: Path | None = typer.Option(
-        None,
-        "-C",
-        "--repo",
-        metavar="PATH",
-        help="Git working directory (git -C).",
-    ),
-    base: str = typer.Option(
-        "origin/main",
-        "--base",
-        help="Merge base ref for diff and log vs HEAD.",
-    ),
-    provider: ProviderChoice = typer.Option(
-        "auto",
-        "--provider",
-        help="auto picks Gemini when both API keys exist in config.",
-    ),
-    tier: ModelTier = typer.Option(
-        "default",
-        "--tier",
-        help="Cheaper/faster vs stronger models.",
-    ),
-    model: str | None = typer.Option(
-        None,
-        "--model",
-        metavar="ID",
-        help="Overrides --tier preset.",
-    ),
-    context: str = typer.Option(
-        "none",
-        "--context",
-        metavar="TEXT",
-        help="Extra text merged into the prompt.",
-    ),
+    _version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_version_callback,
+            is_eager=True,
+            help="Print version.",
+        ),
+    ] = False,
+    repo: Annotated[
+        Path | None,
+        typer.Option(
+            "-C",
+            "--repo",
+            metavar="PATH",
+            help="Git working directory (git -C).",
+        ),
+    ] = None,
+    base: Annotated[
+        str,
+        typer.Option(
+            "--base",
+            help="Merge base ref for diff and log vs HEAD.",
+        ),
+    ] = "origin/main",
+    provider: Annotated[
+        ProviderChoice,
+        typer.Option(
+            "--provider",
+            help="auto picks Gemini when both API keys exist in config.",
+        ),
+    ] = "auto",
+    tier: Annotated[
+        ModelTier,
+        typer.Option(
+            "--tier",
+            help="Cheaper/faster vs stronger models.",
+        ),
+    ] = "default",
+    model: Annotated[
+        str | None,
+        typer.Option(
+            "--model",
+            metavar="ID",
+            help="Overrides --tier preset.",
+        ),
+    ] = None,
+    context: Annotated[
+        str,
+        typer.Option(
+            "--context",
+            metavar="TEXT",
+            help="Extra text merged into the prompt.",
+        ),
+    ] = "none",
 ) -> None:
     if ctx.invoked_subcommand is not None:
         return
     cfg_base, cfg_provider, cfg_tier = read_cli_defaults_from_config()
-    if (
-        ctx.get_parameter_source("base") == ParameterSource.DEFAULT
-        and cfg_base is not None
-    ):
+    if ctx.get_parameter_source("base") == ParameterSource.DEFAULT and cfg_base is not None:
         base = cfg_base
-    if (
-        ctx.get_parameter_source("provider") == ParameterSource.DEFAULT
-        and cfg_provider is not None
-    ):
+    if ctx.get_parameter_source("provider") == ParameterSource.DEFAULT and cfg_provider is not None:
         provider = cfg_provider
-    if (
-        ctx.get_parameter_source("tier") == ParameterSource.DEFAULT
-        and cfg_tier is not None
-    ):
+    if ctx.get_parameter_source("tier") == ParameterSource.DEFAULT and cfg_tier is not None:
         tier = cfg_tier
     raise typer.Exit(
         run_summarize(
@@ -447,8 +458,8 @@ def _config_entry(ctx: typer.Context) -> None:
 
 @config_app.command("set", help="Set KEY to VALUE in config JSON.")
 def _config_set(
-    key: PersistedConfigKey = typer.Argument(help="Field name."),
-    value: str = typer.Argument(help="Value; use - for stdin"),
+    key: Annotated[PersistedConfigKey, typer.Argument(help="Field name.")],
+    value: Annotated[str, typer.Argument(help="Value; use - for stdin")],
 ) -> None:
     try:
         val = value
@@ -464,7 +475,7 @@ def _config_set(
 
 @config_app.command("unset", help="Remove KEY from config JSON.")
 def _config_unset(
-    key: PersistedConfigKey = typer.Argument(help="Field name."),
+    key: Annotated[PersistedConfigKey, typer.Argument(help="Field name.")],
 ) -> None:
     try:
         path = unset_user_key(key)

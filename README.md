@@ -2,6 +2,21 @@
 
 Generate a pull request title and description from `git diff` and commit history.
 
+## Install
+
+From a clone (installs all dependencies):
+
+```bash
+uv sync
+```
+
+Formatting / lint (see `[tool.ruff]` in `pyproject.toml`):
+
+```bash
+uv run ruff format .
+uv run ruff check .
+```
+
 ## Setup
 
 Store settings in **`~/.config/prgen/config.json`** using **`prgen config`** (interactive prompts, or `prgen config set …`). Supported fields:

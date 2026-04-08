@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 
 from rich.console import Console
 from rich.text import Text
@@ -20,9 +20,7 @@ def _stdout_console() -> Console:
 
 
 @contextmanager
-def loading(
-    message: str = "Generating PR summary", *, model: str | None = None
-) -> Iterator[None]:
+def loading(message: str = "Generating PR summary", *, model: str | None = None) -> Iterator[None]:
     """Show a Rich spinner on stderr while the block runs (no-op if stderr is not a TTY)."""
     if not sys.stderr.isatty():
         yield
@@ -47,7 +45,9 @@ def print_pr_summary(
     body: str | None,
     raw_fallback: str,
 ) -> None:
-    """Print title/body with styled headers; body is plain text (copy/paste friendly, no box borders)."""
+    """
+    Print title/body with styled headers; body is plain text (copy/paste friendly, no box borders).
+    """
     console = _stdout_console()
 
     if title is not None and body is not None:
@@ -66,8 +66,6 @@ def print_pr_summary(
         return
 
     console.print()
-    console.print(
-        "[bold yellow]Model output[/bold yellow] [dim](no <summary>/<body> tags)[/dim]"
-    )
+    console.print("[bold yellow]Model output[/bold yellow] [dim](no <summary>/<body> tags)[/dim]")
     console.print(Text(text))
     console.print()

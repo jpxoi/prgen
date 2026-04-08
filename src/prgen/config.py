@@ -22,9 +22,7 @@ SETTINGS_KEYS = frozenset({"base", "provider", "tier"})
 
 PERSISTED_KEYS = SECRET_KEYS | SETTINGS_KEYS
 
-PersistedConfigKey = Literal[
-    "OPENAI_API_KEY", "GOOGLE_API_KEY", "base", "provider", "tier"
-]
+PersistedConfigKey = Literal["OPENAI_API_KEY", "GOOGLE_API_KEY", "base", "provider", "tier"]
 assert frozenset(get_args(PersistedConfigKey)) == PERSISTED_KEYS
 
 CONFIG_FILENAME = "config.json"
@@ -72,9 +70,7 @@ def _normalize_raw_dict(raw: dict) -> dict[str, str]:
     return out
 
 
-def validate_persisted_config(
-    data: dict[str, str], *, path_hint: Path | None = None
-) -> None:
+def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = None) -> None:
     """Raise ValueError if base/provider/tier are present but invalid."""
     loc = f" in {path_hint}" if path_hint else ""
     if "base" in data and not data["base"].strip():
@@ -88,9 +84,7 @@ def validate_persisted_config(
     if "tier" in data:
         t = data["tier"]
         if t not in ("default", "pro"):
-            raise ValueError(
-                f"config key 'tier' must be default or pro{loc}; got {t!r}"
-            )
+            raise ValueError(f"config key 'tier' must be default or pro{loc}; got {t!r}")
 
 
 def _read_raw_config() -> dict[str, str]:
@@ -154,9 +148,7 @@ def public_config_rows() -> list[tuple[str, str, bool]]:
     return rows
 
 
-def read_cli_defaults_from_config() -> tuple[
-    str | None, ProviderChoice | None, ModelTier | None
-]:
+def read_cli_defaults_from_config() -> tuple[str | None, ProviderChoice | None, ModelTier | None]:
     """Optional base, provider, tier from config.json (CLI uses when flags are omitted)."""
     data = _read_raw_config()
     base: str | None = None
@@ -177,9 +169,7 @@ def set_user_key(key: str, value: str) -> Path:
     """Set KEY in config.json (creates or updates)."""
     k = key.strip()
     if k not in PERSISTED_KEYS:
-        raise ValueError(
-            f"Unsupported key {k!r}. Supported: {', '.join(sorted(PERSISTED_KEYS))}"
-        )
+        raise ValueError(f"Unsupported key {k!r}. Supported: {', '.join(sorted(PERSISTED_KEYS))}")
     path = user_config_path()
     data = _read_raw_config()
     data[k] = value.strip()
@@ -193,9 +183,7 @@ def unset_user_key(key: str) -> Path:
     """Remove KEY from config.json."""
     k = key.strip()
     if k not in PERSISTED_KEYS:
-        raise ValueError(
-            f"Unsupported key {k!r}. Supported: {', '.join(sorted(PERSISTED_KEYS))}"
-        )
+        raise ValueError(f"Unsupported key {k!r}. Supported: {', '.join(sorted(PERSISTED_KEYS))}")
     path = user_config_path()
     if not path.is_file():
         raise ValueError(f"No config file: {path}")
