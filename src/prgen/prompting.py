@@ -16,8 +16,10 @@ def build_prompt(
     commits: str,
     additional_context: str,
 ) -> str:
-    return (
+    prompt = (
         template.replace("{{DIFF}}", diff or "No diff provided.")
         .replace("{{COMMITS}}", commits or "No commits provided.")
         .replace("{{ADDITIONAL_CONTEXT}}", additional_context or "none")
     )
+
+    return " ".join(prompt.split())

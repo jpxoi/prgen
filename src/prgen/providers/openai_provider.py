@@ -21,9 +21,7 @@ class OpenAIProvider:
         response = client.responses.create(
             model=self.model,
             input=prompt,
-            temperature=0.2,
             max_output_tokens=8192,
-            store=False,
         )
 
         return response.output_text.strip()

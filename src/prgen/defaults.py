@@ -8,7 +8,7 @@ ModelTier = Literal["default", "pro"]
 ProviderChoice = Literal["auto", "openai", "gemini"]
 
 OPENAI_MODELS: dict[ModelTier, str] = {
-    "default": "gpt-5.4-mini",
+    "default": "gpt-5-mini",
     "pro": "gpt-5.4",
 }
 
