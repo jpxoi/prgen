@@ -52,7 +52,9 @@ def resolve_credentials(
         return "openai", openai_key
     if provider == "gemini":
         if not gemini_key:
-            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required for --provider gemini")
+            raise ValueError(
+                "GEMINI_API_KEY or GOOGLE_API_KEY is required for --provider gemini"
+            )
         return "gemini", gemini_key
 
     if gemini_key:

@@ -2,7 +2,11 @@ from importlib.resources import files
 
 
 def load_prompt_template() -> str:
-    return files("prgen").joinpath("prompts", "pr_description.txt").read_text(encoding="utf-8")
+    return (
+        files("prgen")
+        .joinpath("prompts", "pr_description.txt")
+        .read_text(encoding="utf-8")
+    )
 
 
 def build_prompt(
