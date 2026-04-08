@@ -1,76 +1,87 @@
-"""Terminal output and loading indicator."""
+"""Terminal output and loading indicator (Rich)."""
 
 from __future__ import annotations
 
 import sys
-import threading
 from contextlib import contextmanager
 from typing import Iterator
 
+from rich.console import Console
+from rich.panel import Panel
+
+
+def _stderr_console() -> Console:
+    return Console(stderr=True, highlight=False)
+
+
+def _stdout_console() -> Console:
+    return Console(highlight=False, soft_wrap=True)
+
 
 @contextmanager
-def loading(message: str = "Generating PR summary") -> Iterator[None]:
-    """Show a spinner on stderr while the block runs (disabled if stderr is not a TTY)."""
+def loading(message: str = "Generating PR summary", *, model: str | None = None) -> Iterator[None]:
+    """Show a Rich spinner on stderr while the block runs (no-op if stderr is not a TTY)."""
     if not sys.stderr.isatty():
         yield
         return
 
-    stop = threading.Event()
-    frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+    console = _stderr_console()
+    label = f"[bold cyan]{message}[/bold cyan]"
+    if model:
+        label += f"  [dim]{model}[/dim]"
 
-    def spin() -> None:
-        i = 0
-        while not stop.wait(0.09):
-            ch = frames[i % len(frames)]
-            sys.stderr.write(f"\r\033[2K{message}  {ch} ")
-            sys.stderr.flush()
-            i += 1
-
-    thread = threading.Thread(target=spin, daemon=True)
-    thread.start()
-    try:
+    with console.status(
+        label,
+        spinner="dots2",
+        spinner_style="cyan",
+        speed=0.9,
+    ):
         yield
-    finally:
-        stop.set()
-        thread.join(timeout=3.0)
-        sys.stderr.write("\r\033[2K")
-        sys.stderr.flush()
 
 
-def _section_heading(label: str) -> tuple[str, str]:
-    """Return (line, underline) for a visible section."""
-    line = label
-    underline = "─" * max(len(label), 10)
-    return line, underline
+def print_pr_summary(
+    title: str | None,
+    body: str | None,
+    raw_fallback: str,
+) -> None:
+    """Print title/body in panels, or a fallback panel (plain when stdout is not a TTY)."""
+    console = _stdout_console()
 
-
-def _emphasize(line: str) -> str:
-    """Bold section labels on color terminals only."""
-    if sys.stdout.isatty():
-        return f"\033[1m{line}\033[0m"
-    return line
-
-
-def format_pr_stdout(title: str | None, body: str | None, raw_fallback: str) -> str:
-    """Print title and body in clearly separated sections, or raw output with a banner."""
     if title is not None and body is not None:
-        t_head, t_rule = _section_heading("PR title")
-        b_head, b_rule = _section_heading("PR description")
-        parts = [
-            "",
-            _emphasize(t_head),
-            t_rule,
-            title.strip(),
-            "",
-            _emphasize(b_head),
-            b_rule,
-            body.strip(),
-            "",
-        ]
-        return "\n".join(parts)
+        console.print()
+        console.print(
+            Panel(
+                title.strip(),
+                title="[bold]PR title[/bold]",
+                title_align="left",
+                border_style="green",
+                padding=(0, 1),
+            )
+        )
+        console.print(
+            Panel(
+                body.strip(),
+                title="[bold]PR description[/bold]",
+                title_align="left",
+                border_style="blue",
+                padding=(0, 1),
+            )
+        )
+        console.print()
+        return
 
     text = raw_fallback.rstrip()
     if not text:
-        return ""
-    head, rule = _section_heading("Model output (could not parse <summary>/<body>)")
-    return "\n".join(["", _emphasize(head), rule, text, ""])
+        return
+
+    console.print()
+    console.print(
+        Panel(
+            text,
+            title="[bold]Model output[/bold] [dim](no <summary>/<body> tags)[/dim]",
+            title_align="left",
+            border_style="yellow",
+            padding=(0, 1),
+        )
+    )
+    console.print()

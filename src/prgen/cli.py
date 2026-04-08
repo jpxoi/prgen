@@ -30,7 +30,7 @@ from prgen.git_utils import GitRefError, get_commits, get_diff, git_repo_root, v
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.providers.gemini_provider import GeminiProvider
 from prgen.providers.openai_provider import OpenAIProvider
-from prgen.ui import format_pr_stdout, loading
+from prgen.ui import loading, print_pr_summary
 
 
 def _prog_version() -> str:
@@ -306,7 +306,7 @@ def run_summarize(
             additional_context=context,
         )
 
-        with loading():
+        with loading(model=model_id):
             if backend == "openai":
                 output = OpenAIProvider(api_key=api_key, model=model_id).generate(prompt)
             else:
@@ -316,14 +316,11 @@ def run_summarize(
         body = extract_tag(output, "body")
 
         has_parts = bool(summary and body)
-        formatted = format_pr_stdout(
+        print_pr_summary(
             summary if has_parts else None,
             body if has_parts else None,
             output,
         )
-        sys.stdout.write(formatted)
-        if formatted and not formatted.endswith("\n"):
-            sys.stdout.write("\n")
 
         return 0
 
