@@ -54,13 +54,10 @@ def main() -> int:
     )
     parser.add_argument(
         "--tier",
-        choices=("default", "pro", "fast"),
+        choices=("default", "pro"),
         default="default",
         metavar="TIER",
-        help=(
-            "Model preset: default=balanced (not max reasoning), pro=strongest, "
-            "fast=Flash/Mini-class"
-        ),
+        help="Model preset: default=efficient (gpt-5.4-mini / gemini-3-flash-preview), pro=strongest",
     )
     parser.add_argument(
         "--model",

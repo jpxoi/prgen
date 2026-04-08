@@ -1,24 +1,21 @@
-"""Model presets per provider and quality tier."""
+"""Model presets per provider: default (efficient) vs pro (strongest)."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-ModelTier = Literal["default", "pro", "fast"]
+ModelTier = Literal["default", "pro"]
 
-# default: balanced quality (not the flagship / max-reasoning model)
-# pro: strongest reasoning
-# fast: Flash / Mini-class (not nano)
 OPENAI_MODELS: dict[ModelTier, str] = {
     "default": "gpt-5.4-mini",
     "pro": "gpt-5.4",
-    "fast": "gpt-4.1-mini",
 }
 
+# Default: gemini-3-flash-preview (standard Flash). For lower cost/latency use
+# gemini-3.1-flash-lite-preview instead.
 GEMINI_MODELS: dict[ModelTier, str] = {
-    "default": "gemini-2.5-flash",
-    "pro": "gemini-2.5-pro",
-    "fast": "gemini-2.5-flash-lite",
+    "default": "gemini-3-flash-preview",
+    "pro": "gemini-3.1-pro-preview",
 }
 
 
