@@ -1,15 +1,30 @@
+from __future__ import annotations
+
 import argparse
 import os
 import re
 import sys
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 from prgen.defaults import ModelTier, model_for_tier
-from prgen.git_utils import get_commits, get_diff
+from prgen.git_utils import get_commits, get_diff, git_repo_root
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.providers.gemini_provider import GeminiProvider
 from prgen.providers.openai_provider import OpenAIProvider
+
+
+def _prog_version() -> str:
+    try:
+        return version("prgen")
+    except PackageNotFoundError:
+        return "0.0.0"
+
+
+class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
+    """Show default values in help text."""
 
 
 def extract_tag(text: str, tag: str) -> str | None:
@@ -43,29 +58,72 @@ def resolve_credentials(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate PR title and body from git diff.")
-    parser.add_argument("--base", default="origin/main", help="Base branch to compare against")
-    parser.add_argument("--context", default="none", help="Optional additional context")
+    parser = argparse.ArgumentParser(
+        description=(
+            "Generate a pull request title and body from the current branch's commits "
+            "and diff against a base ref."
+        ),
+        formatter_class=_HelpFormatter,
+    )
     parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {_prog_version()}",
+    )
+
+    git_grp = parser.add_argument_group("git")
+    git_grp.add_argument(
+        "-C",
+        "--repo",
+        type=Path,
+        metavar="PATH",
+        default=None,
+        help="Run git in this directory (default: current working directory).",
+    )
+    git_grp.add_argument(
+        "--base",
+        default="origin/main",
+        help="Merge base ref to compare against HEAD (see git diff A...B).",
+    )
+
+    model_grp = parser.add_argument_group("model")
+    model_grp.add_argument(
         "--provider",
         choices=("auto", "openai", "gemini"),
         default="auto",
-        help="LLM backend (auto prefers Gemini when GEMINI_API_KEY is set, else OpenAI)",
+        help="LLM backend (auto: Gemini if GEMINI_API_KEY / GOOGLE_API_KEY, else OpenAI).",
     )
-    parser.add_argument(
+    model_grp.add_argument(
         "--tier",
         choices=("default", "pro"),
         default="default",
         metavar="TIER",
-        help="Model preset: default=efficient (gpt-5.4-mini / gemini-3-flash-preview), pro=strongest",
+        help="Preset: default=efficient, pro=strongest (see prgen.defaults).",
     )
-    parser.add_argument(
+    model_grp.add_argument(
         "--model",
         default=None,
-        help="Model id (overrides --tier; presets are defined in prgen.defaults)",
+        metavar="ID",
+        help="Exact model id (overrides --tier).",
     )
+
+    parser.add_argument(
+        "--context",
+        default="none",
+        metavar="TEXT",
+        help="Extra instructions or context for the prompt.",
+    )
+
     args = parser.parse_args()
 
+    git_cwd: Path | None = None
+    if args.repo is not None:
+        try:
+            git_cwd = git_repo_root(args.repo)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        load_dotenv(git_cwd / ".env")
     load_dotenv()
 
     try:
@@ -84,8 +142,8 @@ def main() -> int:
         )
 
     try:
-        diff = get_diff(args.base)
-        commits = get_commits(args.base)
+        diff = get_diff(args.base, cwd=git_cwd)
+        commits = get_commits(args.base, cwd=git_cwd)
 
         if not diff and not commits:
             print("No diff or commits found against base branch.", file=sys.stderr)
