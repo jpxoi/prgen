@@ -97,7 +97,10 @@ def main() -> int:
     git_grp.add_argument(
         "--allow-empty",
         action="store_true",
-        help="Allow generating when there is no diff and no new commits vs base (non-interactive).",
+        help=(
+            "If there is no diff and no commits vs --base, still call the model (no prompt). "
+            "Use in CI or scripts where stdin is not a terminal."
+        ),
     )
 
     model_grp = parser.add_argument_group("model")
