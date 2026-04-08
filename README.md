@@ -40,4 +40,4 @@ Then `prgen` is available in new shells (ensure your tool install `bin` director
 See `prgen --help` for flags. Notes:
 
 - **`--base`** defaults to `origin/main`. That ref must exist (run `git fetch origin`) or use a local branch name such as `--base main`.
-- If there is **no diff and no commits** vs the base, prgen asks whether to continue when stdin is a TTY; otherwise pass **`--allow-empty`** (e.g. in CI).
+- If there is **no diff and no commits** vs the base, prgen exits with an error.

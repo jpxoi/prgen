@@ -58,14 +58,6 @@ def resolve_credentials(
     )
 
 
-def _confirm_empty_on_tty(base: str) -> bool:
-    try:
-        line = input(f"No commits or file changes vs {base}. Continue anyway? [y/N]: ")
-    except EOFError:
-        return False
-    return line.strip().lower() in ("y", "yes")
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
@@ -93,14 +85,6 @@ def main() -> int:
         "--base",
         default="origin/main",
         help="Merge base ref to compare against HEAD (see git diff A...B).",
-    )
-    git_grp.add_argument(
-        "--allow-empty",
-        action="store_true",
-        help=(
-            "If there is no diff and no commits vs --base, still call the model (no prompt). "
-            "Use in CI or scripts where stdin is not a terminal."
-        ),
     )
 
     model_grp = parser.add_argument_group("model")
@@ -169,19 +153,11 @@ def main() -> int:
         commits = get_commits(args.base, cwd=git_cwd)
 
         if not diff and not commits:
-            if args.allow_empty:
-                pass
-            elif sys.stdin.isatty():
-                if not _confirm_empty_on_tty(args.base):
-                    print("Aborted.", file=sys.stderr)
-                    return 1
-            else:
-                print(
-                    f"No commits or file changes vs {args.base}. "
-                    "Use --allow-empty to generate anyway, or fix --base.",
-                    file=sys.stderr,
-                )
-                return 1
+            print(
+                f"No commits or file changes vs {args.base}. Adjust --base or make changes.",
+                file=sys.stderr,
+            )
+            return 1
 
         template = load_prompt_template()
         prompt = build_prompt(
