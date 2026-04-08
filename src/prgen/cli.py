@@ -7,8 +7,10 @@ import sys
 
 from dotenv import load_dotenv
 
+from prgen.defaults import DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL
 from prgen.git_utils import get_commits, get_diff
 from prgen.prompting import build_prompt, load_prompt_template
+from prgen.providers.gemini_provider import GeminiProvider
 from prgen.providers.openai_provider import OpenAIProvider
 
 
@@ -17,19 +19,62 @@ def extract_tag(text: str, tag: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+def resolve_credentials(
+    provider: str,
+) -> tuple[str, str]:
+    """Return (backend, api_key). Raises ValueError if misconfigured."""
+    openai_key = os.getenv("OPENAI_API_KEY")
+    gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+
+    if provider == "openai":
+        if not openai_key:
+            raise ValueError("OPENAI_API_KEY is required for --provider openai")
+        return "openai", openai_key
+    if provider == "gemini":
+        if not gemini_key:
+            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required for --provider gemini")
+        return "gemini", gemini_key
+
+    if openai_key:
+        return "openai", openai_key
+    if gemini_key:
+        return "gemini", gemini_key
+    raise ValueError(
+        "No API key found. Set OPENAI_API_KEY and/or GEMINI_API_KEY (or GOOGLE_API_KEY)."
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate PR title and body from git diff.")
     parser.add_argument("--base", default="origin/main", help="Base branch to compare against")
     parser.add_argument("--context", default="none", help="Optional additional context")
-    parser.add_argument("--model", default="gpt-5.4", help="OpenAI model to use")
+    parser.add_argument(
+        "--provider",
+        choices=("auto", "openai", "gemini"),
+        default="auto",
+        help="LLM backend (auto prefers OpenAI when OPENAI_API_KEY is set, else Gemini)",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        help=(
+            f"Model id (default: {DEFAULT_OPENAI_MODEL} for OpenAI, "
+            f"{DEFAULT_GEMINI_MODEL} for Gemini)"
+        ),
+    )
     args = parser.parse_args()
 
     load_dotenv()
 
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        print("Missing OPENAI_API_KEY in environment or .env", file=sys.stderr)
+    try:
+        backend, api_key = resolve_credentials(args.provider)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
+
+    model = args.model
+    if model is None:
+        model = DEFAULT_OPENAI_MODEL if backend == "openai" else DEFAULT_GEMINI_MODEL
 
     try:
         diff = get_diff(args.base)
@@ -47,8 +92,10 @@ def main() -> int:
             additional_context=args.context,
         )
 
-        provider = OpenAIProvider(api_key=api_key, model=args.model)
-        output = provider.generate(prompt)
+        if backend == "openai":
+            output = OpenAIProvider(api_key=api_key, model=model).generate(prompt)
+        else:
+            output = GeminiProvider(api_key=api_key, model=model).generate(prompt)
 
         summary = extract_tag(output, "summary")
         body = extract_tag(output, "body")
