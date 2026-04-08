@@ -1,10 +1,8 @@
-from __future__ import annotations
-
-from pathlib import Path
+from importlib.resources import files
 
 
-def load_prompt_template(path: str = "prompts/pr_description.txt") -> str:
-    return Path(path).read_text(encoding="utf-8")
+def load_prompt_template() -> str:
+    return files("prgen").joinpath("prompts", "pr_description.txt").read_text(encoding="utf-8")
 
 
 def build_prompt(

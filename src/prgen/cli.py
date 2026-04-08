@@ -33,10 +33,10 @@ def resolve_credentials(
             raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required for --provider gemini")
         return "gemini", gemini_key
 
-    if openai_key:
-        return "openai", openai_key
     if gemini_key:
         return "gemini", gemini_key
+    if openai_key:
+        return "openai", openai_key
     raise ValueError(
         "No API key found. Set OPENAI_API_KEY and/or GEMINI_API_KEY (or GOOGLE_API_KEY)."
     )
@@ -50,7 +50,7 @@ def main() -> int:
         "--provider",
         choices=("auto", "openai", "gemini"),
         default="auto",
-        help="LLM backend (auto prefers OpenAI when OPENAI_API_KEY is set, else Gemini)",
+        help="LLM backend (auto prefers Gemini when GEMINI_API_KEY is set, else OpenAI)",
     )
     parser.add_argument(
         "--model",
