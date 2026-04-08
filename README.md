@@ -13,7 +13,7 @@ Licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only): yo
 
 ## Install
 
-The PyPI package name is **`prgen-cli`** (the name `prgen` is already used by another project). The command after install is still **`prgen`**.
+From PyPI, install the **`prgen-cli`** package; the **`prgen`** command is what you run in the terminal.
 
 From [PyPI](https://pypi.org/project/prgen-cli/):
 
@@ -57,7 +57,7 @@ Defaults apply to the **main** `prgen` command (generating a PR summary), not to
 If you do not pass a flag and the key is **not** set in `config.json`, prgen uses:
 
 | What | Default | Meaning |
-|------|---------|--------|
+| ---: | ---: | ---: |
 | Git repo | current directory | Diff and log are for the repo you run from. Use **`-C` / `--repo`** for another tree. |
 | **`--base`** | `origin/main` | Compare `HEAD` to this ref (`git diff` / `git log` vs merge base). The ref must exist locally (e.g. run **`git fetch origin`** or use a local branch like `main`). |
 | **`--provider`** | `auto` | Pick a backend from your API keys: **Gemini** if `GOOGLE_API_KEY` is set, otherwise **OpenAI** if `OPENAI_API_KEY` is set. If neither is set, prgen exits with an error until you configure keys. |
