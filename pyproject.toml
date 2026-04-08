@@ -1,10 +1,23 @@
 [project]
 name = "prgen"
 version = "0.1.0"
-description = "Add your description here"
+description = "Generate PR titles and descriptions from git diff"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "openai>=2.30.0",
     "python-dotenv>=1.2.2",
 ]
+
+[project.scripts]
+prgen = "prgen.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
