@@ -3,13 +3,13 @@ from dataclasses import dataclass
 from google import genai
 from google.genai import types
 
-from prgen.defaults import DEFAULT_GEMINI_MODEL
+from prgen.defaults import GEMINI_MODELS
 
 
 @dataclass
 class GeminiProvider:
     api_key: str
-    model: str = DEFAULT_GEMINI_MODEL
+    model: str = GEMINI_MODELS["default"]
 
     def generate(self, prompt: str) -> str:
         client = genai.Client(api_key=self.api_key)

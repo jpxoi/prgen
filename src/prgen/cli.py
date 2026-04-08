@@ -5,7 +5,7 @@ import sys
 
 from dotenv import load_dotenv
 
-from prgen.defaults import DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL
+from prgen.defaults import ModelTier, model_for_tier
 from prgen.git_utils import get_commits, get_diff
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.providers.gemini_provider import GeminiProvider
@@ -53,12 +53,19 @@ def main() -> int:
         help="LLM backend (auto prefers Gemini when GEMINI_API_KEY is set, else OpenAI)",
     )
     parser.add_argument(
+        "--tier",
+        choices=("default", "pro", "fast"),
+        default="default",
+        metavar="TIER",
+        help=(
+            "Model preset: default=balanced (not max reasoning), pro=strongest, "
+            "fast=Flash/Mini-class"
+        ),
+    )
+    parser.add_argument(
         "--model",
         default=None,
-        help=(
-            f"Model id (default: {DEFAULT_OPENAI_MODEL} for OpenAI, "
-            f"{DEFAULT_GEMINI_MODEL} for Gemini)"
-        ),
+        help="Model id (overrides --tier; presets are defined in prgen.defaults)",
     )
     args = parser.parse_args()
 
@@ -70,9 +77,14 @@ def main() -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    model = args.model
-    if model is None:
-        model = DEFAULT_OPENAI_MODEL if backend == "openai" else DEFAULT_GEMINI_MODEL
+    tier: ModelTier = args.tier
+    if args.model is not None:
+        model = args.model
+    else:
+        model = model_for_tier(
+            "openai" if backend == "openai" else "gemini",
+            tier,
+        )
 
     try:
         diff = get_diff(args.base)
