@@ -21,7 +21,7 @@ Override the config directory with **`XDG_CONFIG_HOME`** (file is `$XDG_CONFIG_H
 Writes go to **`~/.config/prgen/config.json`** (see `prgen config path`). Allowed keys: **`OPENAI_API_KEY`**, **`GOOGLE_API_KEY`**, **`base`**, **`provider`**, **`tier`**.
 
 ```bash
-prgen config                    # interactive prompts (hidden input)
+prgen config                    # wizard: API keys + base, provider, tier (Rich prompts)
 prgen config set OPENAI_API_KEY sk-...
 prgen config set GOOGLE_API_KEY - < key.txt    # value read from stdin
 prgen config unset OPENAI_API_KEY

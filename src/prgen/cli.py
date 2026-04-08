@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import getpass
 import os
 import re
 import sys
@@ -11,6 +10,8 @@ import typer
 from click.core import ParameterSource
 from rich import box
 from rich.console import Console
+from rich.panel import Panel
+from rich.prompt import Prompt
 from rich.table import Table
 from rich.text import Text
 
@@ -19,6 +20,7 @@ from prgen.config import (
     load_prgen_env,
     public_config_rows,
     read_cli_defaults_from_config,
+    read_persisted_config,
     set_user_key,
     unset_user_key,
     user_config_path,
@@ -56,46 +58,165 @@ def extract_tag(text: str, tag: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+def _print_config_table(console: Console) -> None:
+    rows = public_config_rows()
+    path = user_config_path()
+    console.print(f"[dim]{path}[/dim]\n")
+    table = Table(box=box.SIMPLE, show_header=True, padding=(0, 1))
+    table.add_column("Key", style="bold")
+    table.add_column("Value")
+    for key, val, is_secret in rows:
+        if is_secret:
+            value_cell = (
+                Text("set", style="green bold")
+                if val == "set"
+                else Text("unset", style="yellow")
+            )
+        elif val == "unset":
+            value_cell = Text("unset", style="dim")
+        else:
+            value_cell = Text(val, style="cyan")
+        table.add_row(key, value_cell)
+    console.print(table)
+
+
 def run_interactive_config() -> int:
-    """Prompt for OPENAI_API_KEY and GOOGLE_API_KEY; write ~/.config/prgen/config.json."""
+    """Interactive wizard for ~/.config/prgen/config.json (all persisted keys)."""
     if not sys.stdin.isatty():
         print("prgen: `config` needs an interactive terminal (stdin is not a TTY).", file=sys.stderr)
         return 1
 
-    print(
-        "Enter API keys (hidden). Leave blank to skip a line.\n",
-        file=sys.stderr,
+    console = Console(stderr=True)
+    try:
+        data = read_persisted_config()
+    except ValueError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        return 1
+
+    console.print(
+        Panel.fit(
+            "[bold]Interactive config[/bold]\n\n"
+            "[dim]• API keys: hidden; empty = leave unchanged.\n"
+            "• Any field: type [bold]-[/bold] to remove the saved value.\n"
+            "• Defaults: Enter accepts the suggested default.\n"
+            "• Omit saving implicit defaults (auto / default) unless you change them.[/dim]",
+            title="prgen",
+            border_style="dim",
+        )
     )
-    prompts: list[tuple[str, str]] = [
+    console.print()
+
+    updates: dict[str, str] = {}
+    unsets: list[str] = []
+
+    console.print("[bold]API keys[/bold]\n")
+    for key, label in (
         ("OPENAI_API_KEY", "OpenAI"),
         ("GOOGLE_API_KEY", "Google AI / Gemini"),
-    ]
-    to_save: dict[str, str] = {}
-    for env_key, label in prompts:
+    ):
+        hint = " [dim](saved)[/dim]" if (data.get(key) or "").strip() else ""
         try:
-            line = getpass.getpass(f"{label}: ")
-        except EOFError:
-            print("\nAborted.", file=sys.stderr)
+            line = Prompt.ask(
+                f"{label}{hint}",
+                password=True,
+            )
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n[yellow]Aborted.[/yellow]")
             return 1
-        value = line.strip()
-        if value:
-            to_save[env_key] = value
+        line = (line or "").strip()
+        if line == "-":
+            if (data.get(key) or "").strip():
+                unsets.append(key)
+        elif line:
+            updates[key] = line
 
-    if not to_save:
-        print("No keys saved (all lines were empty).", file=sys.stderr)
+    console.print("\n[bold]CLI defaults[/bold]\n")
+
+    cur_base = (data.get("base") or "").strip()
+    try:
+        raw_base = Prompt.ask(
+            "Merge base ref (git)",
+            default=cur_base,
+        ).strip()
+    except (EOFError, KeyboardInterrupt):
+        console.print("\n[yellow]Aborted.[/yellow]")
+        return 1
+    if raw_base == "-":
+        if cur_base:
+            unsets.append("base")
+    elif raw_base != cur_base:
+        if raw_base:
+            updates["base"] = raw_base
+
+    cur_p = (data.get("provider") or "").strip()
+    if cur_p not in ("auto", "openai", "gemini"):
+        cur_p = ""
+    prompt_p = cur_p if cur_p else "auto"
+    while True:
+        try:
+            raw_p = Prompt.ask(
+                "Provider [auto|openai|gemini]",
+                default=prompt_p,
+            ).strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n[yellow]Aborted.[/yellow]")
+            return 1
+        if raw_p == "-":
+            if cur_p:
+                unsets.append("provider")
+            break
+        if raw_p in ("auto", "openai", "gemini"):
+            if raw_p == cur_p:
+                pass
+            elif not cur_p and raw_p == "auto":
+                pass
+            else:
+                updates["provider"] = raw_p
+            break
+        console.print("[red]Invalid: use auto, openai, gemini, or -[/red]")
+
+    cur_t = (data.get("tier") or "").strip()
+    if cur_t not in ("default", "pro"):
+        cur_t = ""
+    prompt_t = cur_t if cur_t else "default"
+    while True:
+        try:
+            raw_t = Prompt.ask(
+                "Model tier [default|pro]",
+                default=prompt_t,
+            ).strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n[yellow]Aborted.[/yellow]")
+            return 1
+        if raw_t == "-":
+            if cur_t:
+                unsets.append("tier")
+            break
+        if raw_t in ("default", "pro"):
+            if raw_t == cur_t:
+                pass
+            elif not cur_t and raw_t == "default":
+                pass
+            else:
+                updates["tier"] = raw_t
+            break
+        console.print("[red]Invalid: use default, pro, or -[/red]")
+
+    if not unsets and not updates:
+        console.print("\n[dim]No changes.[/dim]")
         return 0
 
     try:
-        for key, value in to_save.items():
+        for key in dict.fromkeys(unsets):
+            unset_user_key(key)
+        for key, value in updates.items():
             set_user_key(key, value)
     except ValueError as exc:
         print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
-    print(
-        f"Saved {len(to_save)} key(s) to {user_config_path()}",
-        file=sys.stderr,
-    )
+    console.print(f"\n[green]Saved[/green] [dim]{user_config_path()}[/dim]\n")
+    _print_config_table(console)
     return 0
 
 
@@ -338,29 +459,10 @@ def _config_unset(
 )
 def _config_show() -> None:
     try:
-        rows = public_config_rows()
+        _print_config_table(Console())
     except ValueError as exc:
         print(f"prgen: {exc}", file=sys.stderr)
         raise typer.Exit(1) from exc
-    console = Console()
-    path = user_config_path()
-    console.print(f"[dim]{path}[/dim]\n")
-    table = Table(box=box.SIMPLE, show_header=True, padding=(0, 1))
-    table.add_column("Key", style="bold")
-    table.add_column("Value")
-    for key, val, is_secret in rows:
-        if is_secret:
-            value_cell = (
-                Text("set", style="green bold")
-                if val == "set"
-                else Text("unset", style="yellow")
-            )
-        elif val == "unset":
-            value_cell = Text("unset", style="dim")
-        else:
-            value_cell = Text(val, style="cyan")
-        table.add_row(key, value_cell)
-    console.print(table)
 
 
 @config_app.command("path", help="Print config file path.")

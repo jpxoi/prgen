@@ -106,6 +106,11 @@ def _read_raw_config() -> dict[str, str]:
     return out
 
 
+def read_persisted_config() -> dict[str, str]:
+    """Load validated config.json; empty dict if the file is missing."""
+    return _read_raw_config()
+
+
 def load_prgen_env() -> None:
     """Merge secret keys from config.json into os.environ (setdefault only)."""
     data = _read_raw_config()
