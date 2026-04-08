@@ -7,9 +7,14 @@ requires-python = ">=3.10"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 authors = [{ name = "Jean Paul Fernandez" }]
+keywords = ["cli", "git", "pull-request", "diff", "llm", "openai", "gemini"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Version Control",
 ]
 dependencies = [
     "google-genai>=1.70.0",
@@ -21,6 +26,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/jpxoi/prgen"
 Repository = "https://github.com/jpxoi/prgen"
+Issues = "https://github.com/jpxoi/prgen/issues"
 
 [project.scripts]
 prgen = "prgen.cli:main"
