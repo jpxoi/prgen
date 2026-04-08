@@ -3,7 +3,10 @@ from importlib.resources import files
 
 def load_prompt_template() -> str:
     return (
-        files("prgen").joinpath("prompts").joinpath("pr_description.txt").read_text(encoding="utf-8")
+        files("prgen")
+        .joinpath("prompts")
+        .joinpath("pr_description.txt")
+        .read_text(encoding="utf-8")
     )
 
 
