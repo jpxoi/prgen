@@ -44,7 +44,7 @@ To **publish** a new version to PyPI and open a **GitHub Release**:
 
 1. Set **`version`** in `pyproject.toml` (e.g. `0.2.2`).
 2. Commit and push that change to **`main`**.
-3. Create and push a matching tag: **`v`** plus the same version (e.g. `v0.2.2`).
+3. **Create the tag locally**, then push it (pushing a tag that was never created gives `src refspec … does not match any`).
 
    ```bash
    git tag -a v0.2.2 -m "v0.2.2"
