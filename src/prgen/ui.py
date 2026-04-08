@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from typing import Iterator
 
 from rich.console import Console
-from rich.panel import Panel
+from rich.text import Text
 
 
 def _stderr_console() -> Console:
@@ -15,6 +15,7 @@ def _stderr_console() -> Console:
 
 
 def _stdout_console() -> Console:
+    # highlight=False: don't treat diff-like output as Python/etc.
     return Console(highlight=False, soft_wrap=True)
 
 
@@ -44,29 +45,17 @@ def print_pr_summary(
     body: str | None,
     raw_fallback: str,
 ) -> None:
-    """Print title/body in panels, or a fallback panel (plain when stdout is not a TTY)."""
+    """Print title/body with styled headers; body is plain text (copy/paste friendly, no box borders)."""
     console = _stdout_console()
 
     if title is not None and body is not None:
         console.print()
-        console.print(
-            Panel(
-                title.strip(),
-                title="[bold]PR title[/bold]",
-                title_align="left",
-                border_style="green",
-                padding=(0, 1),
-            )
-        )
-        console.print(
-            Panel(
-                body.strip(),
-                title="[bold]PR description[/bold]",
-                title_align="left",
-                border_style="blue",
-                padding=(0, 1),
-            )
-        )
+        console.print("[bold green]PR title[/bold green]")
+        # Text: no Rich markup parsing in model output (brackets, markdown).
+        console.print(Text(title.strip()))
+        console.print()
+        console.print("[bold blue]PR description[/bold blue]")
+        console.print(Text(body.strip()))
         console.print()
         return
 
@@ -75,13 +64,6 @@ def print_pr_summary(
         return
 
     console.print()
-    console.print(
-        Panel(
-            text,
-            title="[bold]Model output[/bold] [dim](no <summary>/<body> tags)[/dim]",
-            title_align="left",
-            border_style="yellow",
-            padding=(0, 1),
-        )
-    )
+    console.print("[bold yellow]Model output[/bold yellow] [dim](no <summary>/<body> tags)[/dim]")
+    console.print(Text(text))
     console.print()
