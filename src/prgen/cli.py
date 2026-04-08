@@ -207,7 +207,7 @@ app = typer.Typer(
 
 config_app = typer.Typer(
     name="config",
-    help="API keys (~/.config/prgen/config.json); no subcommand = interactive prompts.",
+    help="Configure ~/.config/prgen/config.json (interactive when no subcommand).",
     invoke_without_command=True,
     no_args_is_help=False,
 )
@@ -229,35 +229,34 @@ def _root(
         "-C",
         "--repo",
         metavar="PATH",
-        help="Git working tree (git -C). Defaults to the current working directory.",
+        help="Git working directory (git -C).",
     ),
     base: str = typer.Option(
         "origin/main",
         "--base",
-        help="Merge base for diff/log vs HEAD.",
+        help="Merge base ref for diff and log vs HEAD.",
     ),
     provider: ProviderChoice = typer.Option(
         "auto",
         "--provider",
-        help="LLM: auto|openai|gemini (auto prefers Gemini if both keys).",
+        help="auto picks Gemini when both API keys exist in config.",
     ),
     tier: ModelTier = typer.Option(
         "default",
         "--tier",
-        metavar="TIER",
-        help="Model tier: default|pro.",
+        help="Cheaper/faster vs stronger models.",
     ),
     model: str | None = typer.Option(
         None,
         "--model",
         metavar="ID",
-        help="Model id (overrides --tier).",
+        help="Overrides --tier preset.",
     ),
     context: str = typer.Option(
         "none",
         "--context",
         metavar="TEXT",
-        help="Extra prompt text.",
+        help="Extra text merged into the prompt.",
     ),
 ) -> None:
     if ctx.invoked_subcommand is not None:
