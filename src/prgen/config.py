@@ -5,14 +5,25 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Literal, get_args
 
-# Keys prgen may persist via `prgen config set` (avoid arbitrary file writes).
-SUPPORTED_CONFIG_KEYS = frozenset(
+from prgen.defaults import ModelTier, ProviderChoice
+
+# Secrets merged into os.environ via load_prgen_env (setdefault only).
+SECRET_KEYS = frozenset(
     {
         "OPENAI_API_KEY",
         "GOOGLE_API_KEY",
     }
 )
+
+# Optional CLI defaults (same JSON file).
+SETTINGS_KEYS = frozenset({"base", "provider", "tier"})
+
+PERSISTED_KEYS = SECRET_KEYS | SETTINGS_KEYS
+
+PersistedConfigKey = Literal["OPENAI_API_KEY", "GOOGLE_API_KEY", "base", "provider", "tier"]
+assert frozenset(get_args(PersistedConfigKey)) == PERSISTED_KEYS
 
 CONFIG_FILENAME = "config.json"
 
@@ -26,7 +37,7 @@ def config_dir() -> Path:
 
 
 def user_config_path() -> Path:
-    """Machine-wide API key file (JSON)."""
+    """Machine-wide config file (JSON)."""
     return config_dir() / CONFIG_FILENAME
 
 
@@ -42,7 +53,43 @@ def _atomic_write_json(path: Path, data: dict[str, str]) -> None:
         pass
 
 
-def _read_config_file() -> dict[str, str]:
+def _normalize_raw_dict(raw: dict) -> dict[str, str]:
+    """Coerce JSON object to string values; skip non-scalars."""
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        if not isinstance(k, str):
+            continue
+        if v is None:
+            continue
+        if isinstance(v, str):
+            out[k] = v
+        elif isinstance(v, bool):
+            out[k] = str(v).lower()
+        elif isinstance(v, int | float):
+            out[k] = str(v)
+    return out
+
+
+def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = None) -> None:
+    """Raise ValueError if base/provider/tier are present but invalid."""
+    loc = f" in {path_hint}" if path_hint else ""
+    if "base" in data and not data["base"].strip():
+        raise ValueError(f"config key 'base' must be non-empty{loc}")
+    if "provider" in data:
+        p = data["provider"]
+        if p not in ("auto", "openai", "gemini"):
+            raise ValueError(
+                f"config key 'provider' must be auto, openai, or gemini{loc}; got {p!r}"
+            )
+    if "tier" in data:
+        t = data["tier"]
+        if t not in ("default", "pro"):
+            raise ValueError(
+                f"config key 'tier' must be default or pro{loc}; got {t!r}"
+            )
+
+
+def _read_raw_config() -> dict[str, str]:
     path = user_config_path()
     if not path.is_file():
         return {}
@@ -54,34 +101,79 @@ def _read_config_file() -> dict[str, str]:
         ) from exc
     if not isinstance(raw, dict):
         raise ValueError(f"{path} must contain a JSON object.")
-    out: dict[str, str] = {}
-    for k, v in raw.items():
-        if k not in SUPPORTED_CONFIG_KEYS or v is None:
-            continue
-        if isinstance(v, str):
-            out[k] = v
+    out = _normalize_raw_dict(raw)
+    validate_persisted_config(out, path_hint=path)
     return out
 
 
 def load_prgen_env() -> None:
-    """Merge keys from config.json into os.environ (setdefault only)."""
-    data = _read_config_file()
-    for key, value in data.items():
-        os.environ.setdefault(key, value)
+    """Merge secret keys from config.json into os.environ (setdefault only)."""
+    data = _read_raw_config()
+    for key in SECRET_KEYS:
+        if key in data:
+            os.environ.setdefault(key, data[key])
+
+
+DISPLAY_KEY_ORDER: tuple[str, ...] = (
+    "OPENAI_API_KEY",
+    "GOOGLE_API_KEY",
+    "base",
+    "provider",
+    "tier",
+)
+
+
+def public_config_rows() -> list[tuple[str, str, bool]]:
+    """Safe rows for printing: (key, display_value, is_secret).
+
+    Secrets are never echoed; value is \"set\" or \"unset\".
+    """
+    data = _read_raw_config()
+    rows: list[tuple[str, str, bool]] = []
+    for key in DISPLAY_KEY_ORDER:
+        is_secret = key in SECRET_KEYS
+        if is_secret:
+            raw = data.get(key, "")
+            disp = "set" if (isinstance(raw, str) and raw.strip()) else "unset"
+        else:
+            raw = data.get(key)
+            if raw is None or not str(raw).strip():
+                disp = "unset"
+            else:
+                disp = str(raw).strip()
+        rows.append((key, disp, is_secret))
+    return rows
+
+
+def read_cli_defaults_from_config() -> tuple[str | None, ProviderChoice | None, ModelTier | None]:
+    """Optional base, provider, tier from config.json (CLI uses when flags are omitted)."""
+    data = _read_raw_config()
+    base: str | None = None
+    if "base" in data:
+        b = data["base"].strip()
+        if b:
+            base = b
+    provider: ProviderChoice | None = None
+    if "provider" in data:
+        provider = data["provider"]  # validated in _read_raw_config
+    tier: ModelTier | None = None
+    if "tier" in data:
+        tier = data["tier"]  # type: ignore[assignment]
+    return base, provider, tier
 
 
 def set_user_key(key: str, value: str) -> Path:
     """Set KEY in config.json (creates or updates)."""
     k = key.strip()
-    if k not in SUPPORTED_CONFIG_KEYS:
+    if k not in PERSISTED_KEYS:
         raise ValueError(
-            f"Unsupported key {k!r}. Supported: {', '.join(sorted(SUPPORTED_CONFIG_KEYS))}"
+            f"Unsupported key {k!r}. Supported: {', '.join(sorted(PERSISTED_KEYS))}"
         )
     path = user_config_path()
-    data = _read_config_file()
-    data[k] = value
-    # Keep only supported keys
-    clean = {x: data[x] for x in SUPPORTED_CONFIG_KEYS if x in data}
+    data = _read_raw_config()
+    data[k] = value.strip()
+    clean = {k2: v2 for k2, v2 in data.items() if k2 in PERSISTED_KEYS}
+    validate_persisted_config(clean, path_hint=path)
     _atomic_write_json(path, clean)
     return path
 
@@ -89,19 +181,21 @@ def set_user_key(key: str, value: str) -> Path:
 def unset_user_key(key: str) -> Path:
     """Remove KEY from config.json."""
     k = key.strip()
-    if k not in SUPPORTED_CONFIG_KEYS:
+    if k not in PERSISTED_KEYS:
         raise ValueError(
-            f"Unsupported key {k!r}. Supported: {', '.join(sorted(SUPPORTED_CONFIG_KEYS))}"
+            f"Unsupported key {k!r}. Supported: {', '.join(sorted(PERSISTED_KEYS))}"
         )
     path = user_config_path()
     if not path.is_file():
         raise ValueError(f"No config file: {path}")
-    data = _read_config_file()
+    data = _read_raw_config()
     if k not in data:
         raise ValueError(f"Key {k!r} not found in {path}")
     del data[k]
-    if data:
-        _atomic_write_json(path, data)
+    clean = {k2: v2 for k2, v2 in data.items() if k2 in PERSISTED_KEYS}
+    if clean:
+        validate_persisted_config(clean, path_hint=path)
+        _atomic_write_json(path, clean)
     else:
         try:
             path.unlink()

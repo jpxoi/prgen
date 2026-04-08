@@ -8,8 +8,21 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import typer
+from click.core import ParameterSource
+from rich import box
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
 
-from prgen.config import load_prgen_env, set_user_key, unset_user_key, user_config_path
+from prgen.config import (
+    PersistedConfigKey,
+    load_prgen_env,
+    public_config_rows,
+    read_cli_defaults_from_config,
+    set_user_key,
+    unset_user_key,
+    user_config_path,
+)
 from prgen.defaults import ModelTier, ProviderChoice, model_for_tier
 from prgen.git_utils import GitRefError, get_commits, get_diff, git_repo_root, verify_base_ref
 from prgen.prompting import build_prompt, load_prompt_template
@@ -200,7 +213,10 @@ def run_summarize(
 
 app = typer.Typer(
     name="prgen",
-    help="PR title and body from git diff and commits vs --base.",
+    help=(
+        "PR title and body from git diff and commits vs --base. "
+        "Optional defaults for --base, --provider, and --tier: ~/.config/prgen/config.json."
+    ),
     invoke_without_command=True,
     no_args_is_help=False,
 )
@@ -261,6 +277,13 @@ def _root(
 ) -> None:
     if ctx.invoked_subcommand is not None:
         return
+    cfg_base, cfg_provider, cfg_tier = read_cli_defaults_from_config()
+    if ctx.get_parameter_source("base") == ParameterSource.DEFAULT and cfg_base is not None:
+        base = cfg_base
+    if ctx.get_parameter_source("provider") == ParameterSource.DEFAULT and cfg_provider is not None:
+        provider = cfg_provider
+    if ctx.get_parameter_source("tier") == ParameterSource.DEFAULT and cfg_tier is not None:
+        tier = cfg_tier
     raise typer.Exit(
         run_summarize(
             repo=repo,
@@ -282,7 +305,7 @@ def _config_entry(ctx: typer.Context) -> None:
 
 @config_app.command("set", help="Set KEY to VALUE in config JSON.")
 def _config_set(
-    key: str = typer.Argument(help="OPENAI_API_KEY or GOOGLE_API_KEY"),
+    key: PersistedConfigKey = typer.Argument(help="Field name."),
     value: str = typer.Argument(help="Value; use - for stdin"),
 ) -> None:
     try:
@@ -299,7 +322,7 @@ def _config_set(
 
 @config_app.command("unset", help="Remove KEY from config JSON.")
 def _config_unset(
-    key: str = typer.Argument(help="OPENAI_API_KEY or GOOGLE_API_KEY"),
+    key: PersistedConfigKey = typer.Argument(help="Field name."),
 ) -> None:
     try:
         path = unset_user_key(key)
@@ -307,6 +330,37 @@ def _config_unset(
     except ValueError as exc:
         print(f"prgen: {exc}", file=sys.stderr)
         raise typer.Exit(1) from exc
+
+
+@config_app.command(
+    "show",
+    help="Print config.json (non-secret values; API keys as set or unset only).",
+)
+def _config_show() -> None:
+    try:
+        rows = public_config_rows()
+    except ValueError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+    console = Console()
+    path = user_config_path()
+    console.print(f"[dim]{path}[/dim]\n")
+    table = Table(box=box.SIMPLE, show_header=True, padding=(0, 1))
+    table.add_column("Key", style="bold")
+    table.add_column("Value")
+    for key, val, is_secret in rows:
+        if is_secret:
+            value_cell = (
+                Text("set", style="green bold")
+                if val == "set"
+                else Text("unset", style="yellow")
+            )
+        elif val == "unset":
+            value_cell = Text("unset", style="dim")
+        else:
+            value_cell = Text(val, style="cyan")
+        table.add_row(key, value_cell)
+    console.print(table)
 
 
 @config_app.command("path", help="Print config file path.")

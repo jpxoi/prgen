@@ -4,22 +4,28 @@ Generate a pull request title and description from `git diff` and commit history
 
 ## Setup
 
-Store API keys in **`~/.config/prgen/config.json`** using **`prgen config`** (interactive prompts, or `prgen config set …`). Supported fields:
+Store settings in **`~/.config/prgen/config.json`** using **`prgen config`** (interactive prompts, or `prgen config set …`). Supported fields:
 
 - `OPENAI_API_KEY` — OpenAI
 - `GOOGLE_API_KEY` — Google AI Studio / Gemini
+- `base` — merge base ref (e.g. `main`, `origin/master`) when you omit **`--base`**
+- `provider` — `auto`, `openai`, or `gemini` when you omit **`--provider`**
+- `tier` — `default` or `pro` when you omit **`--tier`**
+
+Explicit CLI flags always win over these defaults.
 
 Override the config directory with **`XDG_CONFIG_HOME`** (file is `$XDG_CONFIG_HOME/prgen/config.json`).
 
 ### Set keys from the CLI
 
-Writes go to **`~/.config/prgen/config.json`** (see `prgen config path`). Allowed names: **`OPENAI_API_KEY`**, **`GOOGLE_API_KEY`**.
+Writes go to **`~/.config/prgen/config.json`** (see `prgen config path`). Allowed keys: **`OPENAI_API_KEY`**, **`GOOGLE_API_KEY`**, **`base`**, **`provider`**, **`tier`**.
 
 ```bash
 prgen config                    # interactive prompts (hidden input)
 prgen config set OPENAI_API_KEY sk-...
 prgen config set GOOGLE_API_KEY - < key.txt    # value read from stdin
 prgen config unset OPENAI_API_KEY
+prgen config show                              # safe summary (keys as set/unset; colors if TTY)
 prgen config path                              # print path to the file
 ```
 
@@ -53,5 +59,5 @@ Then `prgen` is available in new shells (ensure your tool install `bin` director
 
 See `prgen --help` for flags. Notes:
 
-- **`--base`** defaults to `origin/main`. That ref must exist (run `git fetch origin`) or use a local branch name such as `--base main`.
+- **`--base`** defaults to `origin/main`, unless **`base`** is set in the JSON file. That ref must exist (run `git fetch origin`) or use a local branch name such as `--base main`.
 - If there is **no diff and no commits** vs the base, prgen exits with an error.
