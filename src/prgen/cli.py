@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
 import re
 import sys
 from importlib.metadata import PackageNotFoundError, version
@@ -14,6 +15,12 @@ from prgen.git_utils import get_commits, get_diff, git_repo_root
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.providers.gemini_provider import GeminiProvider
 from prgen.providers.openai_provider import OpenAIProvider
+from prgen.ui import (
+    clipboard_payload,
+    copy_to_clipboard_macos,
+    format_pr_stdout,
+    loading,
+)
 
 
 def _prog_version() -> str:
@@ -113,8 +120,17 @@ def main() -> int:
         metavar="TEXT",
         help="Extra instructions or context for the prompt.",
     )
+    parser.add_argument(
+        "--copy",
+        action="store_true",
+        help="Copy the result to the clipboard (macOS only).",
+    )
 
     args = parser.parse_args()
+
+    if args.copy and platform.system() != "Darwin":
+        print("prgen: --copy is only available on macOS.", file=sys.stderr)
+        return 1
 
     git_cwd: Path | None = None
     if args.repo is not None:
@@ -157,19 +173,38 @@ def main() -> int:
             additional_context=args.context,
         )
 
-        if backend == "openai":
-            output = OpenAIProvider(api_key=api_key, model=model).generate(prompt)
-        else:
-            output = GeminiProvider(api_key=api_key, model=model).generate(prompt)
+        with loading():
+            if backend == "openai":
+                output = OpenAIProvider(api_key=api_key, model=model).generate(prompt)
+            else:
+                output = GeminiProvider(api_key=api_key, model=model).generate(prompt)
 
         summary = extract_tag(output, "summary")
         body = extract_tag(output, "body")
 
-        if summary and body:
-            print(f"TITLE:\n{summary}\n")
-            print(f"BODY:\n{body}")
-        else:
-            print(output)
+        has_parts = bool(summary and body)
+        formatted = format_pr_stdout(
+            summary if has_parts else None,
+            body if has_parts else None,
+            output,
+        )
+        sys.stdout.write(formatted)
+        if formatted and not formatted.endswith("\n"):
+            sys.stdout.write("\n")
+
+        if args.copy:
+            try:
+                copy_to_clipboard_macos(
+                    clipboard_payload(
+                        summary if has_parts else None,
+                        body if has_parts else None,
+                        output,
+                    ),
+                )
+            except OSError as exc:
+                print(f"prgen: clipboard: {exc}", file=sys.stderr)
+                return 1
+            print("Copied to clipboard.", file=sys.stderr)
 
         return 0
 
