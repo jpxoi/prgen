@@ -1,11 +1,24 @@
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
 
 class GitRefError(ValueError):
     """Raised when a git ref cannot be resolved."""
+
+
+class GitNotFoundError(RuntimeError):
+    """Raised when the git executable is not available."""
+
+
+def ensure_git_available() -> None:
+    """Raise GitNotFoundError if `git` is not installed or not on PATH."""
+    if shutil.which("git") is None:
+        raise GitNotFoundError(
+            "git is not installed or not on your PATH. Install Git and ensure `git` is available."
+        )
 
 
 def run_git_command(args: list[str], *, cwd: Path | None = None) -> str:

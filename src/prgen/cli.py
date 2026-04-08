@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import re
 import sys
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Annotated, cast
 
@@ -16,6 +15,7 @@ from rich.prompt import Prompt
 from rich.table import Table
 from rich.text import Text
 
+from prgen.about import AUTHOR, REPO_URL, package_version
 from prgen.api_errors import Backend, format_provider_error
 from prgen.config import (
     PersistedConfigKey,
@@ -29,7 +29,9 @@ from prgen.config import (
 )
 from prgen.defaults import ModelTier, ProviderChoice, model_for_tier
 from prgen.git_utils import (
+    GitNotFoundError,
     GitRefError,
+    ensure_git_available,
     get_commits,
     get_diff,
     git_repo_root,
@@ -39,16 +41,11 @@ from prgen.prompting import build_prompt, load_prompt_template
 from prgen.ui import loading, print_pr_summary
 
 
-def _prog_version() -> str:
-    try:
-        return version("prgen")
-    except PackageNotFoundError:
-        return "0.0.0"
-
-
 def _version_callback(value: bool) -> None:
     if value:
-        typer.echo(f"prgen {_prog_version()}")
+        typer.echo(f"prgen {package_version()}")
+        typer.echo(f"Author: {AUTHOR}")
+        typer.echo(REPO_URL)
         raise typer.Exit(0)
 
 
@@ -102,7 +99,8 @@ def run_interactive_config() -> int:
 
     console.print(
         Panel.fit(
-            "[bold]Interactive config[/bold]\n\n"
+            "[bold]Interactive config[/bold]\n"
+            f"[dim]prgen v{package_version()} · {AUTHOR}[/dim]\n\n"
             "[dim]• API keys: hidden; empty = leave unchanged.\n"
             "• Any field: type [bold]-[/bold] to remove the saved value.\n"
             "• Defaults: Enter accepts the suggested default.\n"
@@ -127,7 +125,7 @@ def run_interactive_config() -> int:
                 f"{label}{hint}",
                 password=True,
             )
-        except EOFError, KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             console.print("\n[yellow]Aborted.[/yellow]")
             return 1
         line = (line or "").strip()
@@ -145,7 +143,7 @@ def run_interactive_config() -> int:
             "Merge base ref (git)",
             default=cur_base,
         ).strip()
-    except EOFError, KeyboardInterrupt:
+    except (EOFError, KeyboardInterrupt):
         console.print("\n[yellow]Aborted.[/yellow]")
         return 1
     if raw_base == "-":
@@ -165,7 +163,7 @@ def run_interactive_config() -> int:
                 "Provider [auto|openai|gemini]",
                 default=prompt_p,
             ).strip()
-        except EOFError, KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             console.print("\n[yellow]Aborted.[/yellow]")
             return 1
         if raw_p == "-":
@@ -192,7 +190,7 @@ def run_interactive_config() -> int:
                 "Model tier [default|pro]",
                 default=prompt_t,
             ).strip()
-        except EOFError, KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             console.print("\n[yellow]Aborted.[/yellow]")
             return 1
         if raw_t == "-":
@@ -261,6 +259,12 @@ def run_summarize(
     model: str | None,
     context: str,
 ) -> int:
+    try:
+        ensure_git_available()
+    except GitNotFoundError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        return 1
+
     git_cwd: Path | None = None
     if repo is not None:
         try:
@@ -350,6 +354,8 @@ def run_summarize(
         return 1
 
 
+_CREDIT_EPILOG = f"[dim]{AUTHOR} · {REPO_URL}[/dim]"
+
 app = typer.Typer(
     name="prgen",
     help=(
@@ -358,6 +364,7 @@ app = typer.Typer(
     ),
     invoke_without_command=True,
     no_args_is_help=False,
+    epilog=_CREDIT_EPILOG,
 )
 
 config_app = typer.Typer(
@@ -365,6 +372,7 @@ config_app = typer.Typer(
     help="Configure ~/.config/prgen/config.json (interactive when no subcommand).",
     invoke_without_command=True,
     no_args_is_help=False,
+    epilog=_CREDIT_EPILOG,
 )
 app.add_typer(config_app, name="config")
 

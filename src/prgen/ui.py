@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from rich.console import Console
 from rich.text import Text
 
+from prgen.about import AUTHOR, REPO_URL, package_version
+
 
 def _stderr_console() -> Console:
     return Console(stderr=True, highlight=False)
@@ -17,6 +19,16 @@ def _stderr_console() -> Console:
 def _stdout_console() -> Console:
     # highlight=False: don't treat diff-like output as Python/etc.
     return Console(highlight=False, soft_wrap=True)
+
+
+def _print_generation_credit(console: Console) -> None:
+    """Footer after model output: tool version + author (distinct from PR body for copy/paste)."""
+    v = package_version()
+    console.print(
+        "[dim]—[/dim] [dim]Generated with[/dim] [bold cyan]prgen[/bold cyan] "
+        f"[dim]v{v}[/dim] [dim]·[/dim] [dim]{AUTHOR}[/dim]"
+    )
+    console.print(f"[dim]{REPO_URL}[/dim]")
 
 
 @contextmanager
@@ -59,6 +71,8 @@ def print_pr_summary(
         console.print("[bold blue]PR description[/bold blue]")
         console.print(Text(body.strip()))
         console.print()
+        _print_generation_credit(console)
+        console.print()
         return
 
     text = raw_fallback.rstrip()
@@ -68,4 +82,6 @@ def print_pr_summary(
     console.print()
     console.print("[bold yellow]Model output[/bold yellow] [dim](no <summary>/<body> tags)[/dim]")
     console.print(Text(text))
+    console.print()
+    _print_generation_credit(console)
     console.print()
