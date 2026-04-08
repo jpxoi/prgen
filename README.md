@@ -41,4 +41,3 @@ See `prgen --help` for flags. Notes:
 
 - **`--base`** defaults to `origin/main`. That ref must exist (run `git fetch origin`) or use a local branch name such as `--base main`.
 - If there is **no diff and no commits** vs the base, prgen asks whether to continue when stdin is a TTY; otherwise pass **`--allow-empty`** (e.g. in CI).
-- **`--copy-title`** / **`--copy-body`** (macOS) copy only that field to the clipboard—run the command twice if you need both.

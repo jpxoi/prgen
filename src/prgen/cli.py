@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import platform
 import re
 import sys
 from importlib.metadata import PackageNotFoundError, version
@@ -15,7 +14,7 @@ from prgen.git_utils import GitRefError, get_commits, get_diff, git_repo_root, v
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.providers.gemini_provider import GeminiProvider
 from prgen.providers.openai_provider import OpenAIProvider
-from prgen.ui import copy_to_clipboard_macos, format_pr_stdout, loading
+from prgen.ui import format_pr_stdout, loading
 
 
 def _prog_version() -> str:
@@ -129,23 +128,7 @@ def main() -> int:
         help="Extra instructions or context for the prompt.",
     )
 
-    clip = parser.add_mutually_exclusive_group()
-    clip.add_argument(
-        "--copy-title",
-        action="store_true",
-        help="Copy only the generated title to the clipboard (macOS).",
-    )
-    clip.add_argument(
-        "--copy-body",
-        action="store_true",
-        help="Copy only the generated description (body) to the clipboard (macOS).",
-    )
-
     args = parser.parse_args()
-
-    if (args.copy_title or args.copy_body) and platform.system() != "Darwin":
-        print("prgen: clipboard flags are only available on macOS.", file=sys.stderr)
-        return 1
 
     git_cwd: Path | None = None
     if args.repo is not None:
@@ -223,24 +206,6 @@ def main() -> int:
         sys.stdout.write(formatted)
         if formatted and not formatted.endswith("\n"):
             sys.stdout.write("\n")
-
-        if args.copy_title or args.copy_body:
-            if not has_parts:
-                print(
-                    "prgen: could not parse <summary>/<body>; nothing to copy.",
-                    file=sys.stderr,
-                )
-                return 1
-            try:
-                if args.copy_title:
-                    copy_to_clipboard_macos(summary or "")
-                    print("Copied title to clipboard.", file=sys.stderr)
-                else:
-                    copy_to_clipboard_macos(body or "")
-                    print("Copied description to clipboard.", file=sys.stderr)
-            except OSError as exc:
-                print(f"prgen: clipboard: {exc}", file=sys.stderr)
-                return 1
 
         return 0
 

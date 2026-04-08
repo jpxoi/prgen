@@ -1,9 +1,7 @@
-"""Terminal output, loading indicator, and macOS clipboard."""
+"""Terminal output and loading indicator."""
 
 from __future__ import annotations
 
-import platform
-import subprocess
 import sys
 import threading
 from contextlib import contextmanager
@@ -39,18 +37,40 @@ def loading(message: str = "Generating PR summary") -> Iterator[None]:
         sys.stderr.flush()
 
 
+def _section_heading(label: str) -> tuple[str, str]:
+    """Return (line, underline) for a visible section."""
+    line = label
+    underline = "─" * max(len(label), 10)
+    return line, underline
+
+
+def _emphasize(line: str) -> str:
+    """Bold section labels on color terminals only."""
+    if sys.stdout.isatty():
+        return f"\033[1m{line}\033[0m"
+    return line
+
+
 def format_pr_stdout(title: str | None, body: str | None, raw_fallback: str) -> str:
-    """Plain stdout: title and body blocks, or raw model output."""
+    """Print title and body in clearly separated sections, or raw output with a banner."""
     if title is not None and body is not None:
-        return f"{title}\n\n{body}\n"
+        t_head, t_rule = _section_heading("PR title")
+        b_head, b_rule = _section_heading("PR description")
+        parts = [
+            "",
+            _emphasize(t_head),
+            t_rule,
+            title.strip(),
+            "",
+            _emphasize(b_head),
+            b_rule,
+            body.strip(),
+            "",
+        ]
+        return "\n".join(parts)
+
     text = raw_fallback.rstrip()
     if not text:
         return ""
-    return f"{text}\n"
-
-
-def copy_to_clipboard_macos(text: str) -> None:
-    """Copy UTF-8 text using pbcopy (macOS)."""
-    if platform.system() != "Darwin":
-        raise OSError("Clipboard copy is only supported on macOS.")
-    subprocess.run(["pbcopy"], input=text, text=True, check=True)
+    head, rule = _section_heading("Model output (could not parse <summary>/<body>)")
+    return "\n".join(["", _emphasize(head), rule, text, ""])
