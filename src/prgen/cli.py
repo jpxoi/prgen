@@ -11,16 +11,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from prgen.defaults import ModelTier, model_for_tier
-from prgen.git_utils import get_commits, get_diff, git_repo_root
+from prgen.git_utils import GitRefError, get_commits, get_diff, git_repo_root, verify_base_ref
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.providers.gemini_provider import GeminiProvider
 from prgen.providers.openai_provider import OpenAIProvider
-from prgen.ui import (
-    clipboard_payload,
-    copy_to_clipboard_macos,
-    format_pr_stdout,
-    loading,
-)
+from prgen.ui import copy_to_clipboard_macos, format_pr_stdout, loading
 
 
 def _prog_version() -> str:
@@ -52,9 +47,7 @@ def resolve_credentials(
         return "openai", openai_key
     if provider == "gemini":
         if not gemini_key:
-            raise ValueError(
-                "GEMINI_API_KEY or GOOGLE_API_KEY is required for --provider gemini"
-            )
+            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required for --provider gemini")
         return "gemini", gemini_key
 
     if gemini_key:
@@ -64,6 +57,14 @@ def resolve_credentials(
     raise ValueError(
         "No API key found. Set OPENAI_API_KEY and/or GEMINI_API_KEY (or GOOGLE_API_KEY)."
     )
+
+
+def _confirm_empty_on_tty(base: str) -> bool:
+    try:
+        line = input(f"No commits or file changes vs {base}. Continue anyway? [y/N]: ")
+    except EOFError:
+        return False
+    return line.strip().lower() in ("y", "yes")
 
 
 def main() -> int:
@@ -94,6 +95,11 @@ def main() -> int:
         default="origin/main",
         help="Merge base ref to compare against HEAD (see git diff A...B).",
     )
+    git_grp.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="Allow generating when there is no diff and no new commits vs base (non-interactive).",
+    )
 
     model_grp = parser.add_argument_group("model")
     model_grp.add_argument(
@@ -122,16 +128,23 @@ def main() -> int:
         metavar="TEXT",
         help="Extra instructions or context for the prompt.",
     )
-    parser.add_argument(
-        "--copy",
+
+    clip = parser.add_mutually_exclusive_group()
+    clip.add_argument(
+        "--copy-title",
         action="store_true",
-        help="Copy the result to the clipboard (macOS only).",
+        help="Copy only the generated title to the clipboard (macOS).",
+    )
+    clip.add_argument(
+        "--copy-body",
+        action="store_true",
+        help="Copy only the generated description (body) to the clipboard (macOS).",
     )
 
     args = parser.parse_args()
 
-    if args.copy and platform.system() != "Darwin":
-        print("prgen: --copy is only available on macOS.", file=sys.stderr)
+    if (args.copy_title or args.copy_body) and platform.system() != "Darwin":
+        print("prgen: clipboard flags are only available on macOS.", file=sys.stderr)
         return 1
 
     git_cwd: Path | None = None
@@ -160,12 +173,29 @@ def main() -> int:
         )
 
     try:
+        try:
+            verify_base_ref(args.base, cwd=git_cwd)
+        except GitRefError as exc:
+            print(f"prgen: {exc}", file=sys.stderr)
+            return 1
+
         diff = get_diff(args.base, cwd=git_cwd)
         commits = get_commits(args.base, cwd=git_cwd)
 
         if not diff and not commits:
-            print("No diff or commits found against base branch.", file=sys.stderr)
-            return 1
+            if args.allow_empty:
+                pass
+            elif sys.stdin.isatty():
+                if not _confirm_empty_on_tty(args.base):
+                    print("Aborted.", file=sys.stderr)
+                    return 1
+            else:
+                print(
+                    f"No commits or file changes vs {args.base}. "
+                    "Use --allow-empty to generate anyway, or fix --base.",
+                    file=sys.stderr,
+                )
+                return 1
 
         template = load_prompt_template()
         prompt = build_prompt(
@@ -194,19 +224,23 @@ def main() -> int:
         if formatted and not formatted.endswith("\n"):
             sys.stdout.write("\n")
 
-        if args.copy:
-            try:
-                copy_to_clipboard_macos(
-                    clipboard_payload(
-                        summary if has_parts else None,
-                        body if has_parts else None,
-                        output,
-                    ),
+        if args.copy_title or args.copy_body:
+            if not has_parts:
+                print(
+                    "prgen: could not parse <summary>/<body>; nothing to copy.",
+                    file=sys.stderr,
                 )
+                return 1
+            try:
+                if args.copy_title:
+                    copy_to_clipboard_macos(summary or "")
+                    print("Copied title to clipboard.", file=sys.stderr)
+                else:
+                    copy_to_clipboard_macos(body or "")
+                    print("Copied description to clipboard.", file=sys.stderr)
             except OSError as exc:
                 print(f"prgen: clipboard: {exc}", file=sys.stderr)
                 return 1
-            print("Copied to clipboard.", file=sys.stderr)
 
         return 0
 

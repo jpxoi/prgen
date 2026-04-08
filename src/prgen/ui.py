@@ -3,19 +3,11 @@
 from __future__ import annotations
 
 import platform
-import shutil
 import subprocess
 import sys
 import threading
 from contextlib import contextmanager
 from typing import Iterator
-
-
-def _term_width() -> int:
-    try:
-        return max(40, min(shutil.get_terminal_size((80, 24)).columns, 96))
-    except OSError:
-        return 72
 
 
 @contextmanager
@@ -48,36 +40,13 @@ def loading(message: str = "Generating PR summary") -> Iterator[None]:
 
 
 def format_pr_stdout(title: str | None, body: str | None, raw_fallback: str) -> str:
-    """Pretty-print for the terminal (title/body or raw model output)."""
+    """Plain stdout: title and body blocks, or raw model output."""
     if title is not None and body is not None:
-        w = _term_width()
-        rule = "─" * w
-        bold_on, bold_off = ("\033[1m", "\033[0m") if sys.stdout.isatty() else ("", "")
-        parts = [
-            "",
-            f"  {bold_on}TITLE{bold_off}",
-            f"  {rule}",
-            "",
-            title,
-            "",
-            f"  {bold_on}BODY{bold_off}",
-            f"  {rule}",
-            "",
-            body,
-            "",
-        ]
-        return "\n".join(parts)
+        return f"{title}\n\n{body}\n"
     text = raw_fallback.rstrip()
     if not text:
         return ""
-    return f"\n{text}\n"
-
-
-def clipboard_payload(title: str | None, body: str | None, raw_fallback: str) -> str:
-    """Plain text for pasting (e.g. GitHub: first line/block as title, rest as description)."""
-    if title is not None and body is not None:
-        return f"{title}\n\n{body}"
-    return raw_fallback
+    return f"{text}\n"
 
 
 def copy_to_clipboard_macos(text: str) -> None:
