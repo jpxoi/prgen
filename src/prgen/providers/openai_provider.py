@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from openai import OpenAI
@@ -19,7 +17,7 @@ class OpenAIProvider:
             model=self.model,
             input=prompt,
             temperature=0.2,
-            max_output_tokens=1200,
+            max_output_tokens=8192,
             store=False,
         )
 
