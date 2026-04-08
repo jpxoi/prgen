@@ -36,25 +36,6 @@ uv run ruff format .
 uv run ruff check .
 ```
 
-### Releases (maintainers)
-
-CI (**lint, typecheck, build**) runs on pushes and pull requests to **`main`**.
-
-To **publish** a new version to PyPI and open a **GitHub Release**:
-
-1. Set **`version`** in `pyproject.toml` (e.g. `0.2.2`).
-2. Commit and push that change to **`main`**.
-3. **Create the tag locally**, then push it (pushing a tag that was never created gives `src refspec … does not match any`).
-
-   ```bash
-   git tag -a v0.2.2 -m "v0.2.2"
-   git push origin v0.2.2
-   ```
-
-The tag must match `pyproject.toml` or the publish workflow will fail.
-
-**One-time:** enable [Trusted Publishing](https://docs.pypi.org/trusted-publishers/adding-a-publisher/) on PyPI for this repo and workflow (`publish.yml`) so GitHub Actions can upload without storing a PyPI token in secrets.
-
 ## Setup
 
 Store settings in **`~/.config/prgen/config.json`** using **`prgen config`** (interactive prompts, or `prgen config set …`). Supported fields:

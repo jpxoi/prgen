@@ -1,4 +1,5 @@
 # Publish to PyPI and create a GitHub Release when you push a version tag (e.g. v0.2.1).
+# Maintainer flow: RELEASING.md
 #
 # One-time PyPI setup (Trusted Publishing — no API token in GitHub):
 #   https://docs.pypi.org/trusted-publishers/adding-a-publisher/
