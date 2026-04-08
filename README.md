@@ -4,10 +4,26 @@ Generate a pull request title and description from `git diff` and commit history
 
 ## Setup
 
-Put API keys in the environment or a `.env` file (loaded from the current directory, and from the repo given with `-C` when you use it):
+Set API keys via your **shell environment** or **`~/.config/prgen/.env`** (see below). Variables:
 
 - `OPENAI_API_KEY` — OpenAI
 - `GEMINI_API_KEY` or `GOOGLE_API_KEY` — Gemini
+
+**prgen does not read `.env` in the project you pass with `-C` or in the current directory**, so API keys meant for that application are not picked up for PR generation. Use **`prgen config set`** or export variables in your shell.
+
+If `~/.config/prgen/.env` exists, it is loaded with `override=False`: variables you already exported keep precedence. Override the config directory with **`XDG_CONFIG_HOME`** (`$XDG_CONFIG_HOME/prgen/.env`).
+
+### Set keys from the CLI
+
+Writes go to **`~/.config/prgen/.env`** (see `prgen config path`). Only these names are accepted: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`.
+
+```bash
+prgen config interactive    # hidden prompts for OpenAI / Gemini keys (alias: prgen config i)
+prgen config set OPENAI_API_KEY sk-...
+prgen config set GEMINI_API_KEY - < key.txt    # value read from stdin
+prgen config unset OPENAI_API_KEY
+prgen config path                              # print path to the file
+```
 
 ## Run on another project
 

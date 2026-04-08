@@ -11,7 +11,6 @@ from dotenv import load_dotenv, set_key, unset_key
 SUPPORTED_CONFIG_KEYS = frozenset(
     {
         "OPENAI_API_KEY",
-        "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
     }
 )

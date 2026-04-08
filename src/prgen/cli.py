@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import os
 import re
 import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from dotenv import load_dotenv
-
+from prgen.config import load_prgen_env, set_user_key, unset_user_key, user_env_path
 from prgen.defaults import ModelTier, model_for_tier
 from prgen.git_utils import GitRefError, get_commits, get_diff, git_repo_root, verify_base_ref
 from prgen.prompting import build_prompt, load_prompt_template
@@ -25,7 +25,15 @@ def _prog_version() -> str:
 
 
 class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
-    """Show default values in help text."""
+    """Show default values in --help."""
+
+
+def _api_key_setup_hint() -> str:
+    return (
+        "  prgen config\n"
+        "  or:  export OPENAI_API_KEY / GOOGLE_API_KEY\n"
+        "  (Project .env files are not loaded; use ~/.config/prgen/.env or the environment.)"
+    )
 
 
 def extract_tag(text: str, tag: str) -> str | None:
@@ -33,36 +41,55 @@ def extract_tag(text: str, tag: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
-def resolve_credentials(
-    provider: str,
-) -> tuple[str, str]:
-    """Return (backend, api_key). Raises ValueError if misconfigured."""
-    openai_key = os.getenv("OPENAI_API_KEY")
-    gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+def run_interactive_config() -> int:
+    """Prompt for OPENAI_API_KEY and GOOGLE_API_KEY; write ~/.config/prgen/.env."""
+    if not sys.stdin.isatty():
+        print("prgen config: interactive mode requires a terminal.", file=sys.stderr)
+        return 1
 
-    if provider == "openai":
-        if not openai_key:
-            raise ValueError("OPENAI_API_KEY is required for --provider openai")
-        return "openai", openai_key
-    if provider == "gemini":
-        if not gemini_key:
-            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required for --provider gemini")
-        return "gemini", gemini_key
-
-    if gemini_key:
-        return "gemini", gemini_key
-    if openai_key:
-        return "openai", openai_key
-    raise ValueError(
-        "No API key found. Set OPENAI_API_KEY and/or GEMINI_API_KEY (or GOOGLE_API_KEY)."
+    print(
+        "API keys for prgen (hidden input). Leave blank to skip.\n",
+        file=sys.stderr,
     )
+    prompts: list[tuple[str, str]] = [
+        ("OPENAI_API_KEY", "OpenAI"),
+        ("GOOGLE_API_KEY", "Google AI Studio / Gemini (GOOGLE_API_KEY)"),
+    ]
+    to_save: dict[str, str] = {}
+    for env_key, label in prompts:
+        try:
+            line = getpass.getpass(f"{label}: ")
+        except EOFError:
+            print("\nAborted.", file=sys.stderr)
+            return 1
+        value = line.strip()
+        if value:
+            to_save[env_key] = value
+
+    if not to_save:
+        print("Nothing saved (no keys entered).", file=sys.stderr)
+        return 0
+
+    try:
+        for key, value in to_save.items():
+            set_user_key(key, value)
+    except ValueError as exc:
+        print(f"prgen config: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Saved {len(to_save)} key(s) to {user_env_path()}",
+        file=sys.stderr,
+    )
+    return 0
 
 
-def main() -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="prgen",
         description=(
-            "Generate a pull request title and body from the current branch's commits "
-            "and diff against a base ref."
+            "Summarize the current branch vs --base into a PR title and description "
+            "(from git diff and commit messages)."
         ),
         formatter_class=_HelpFormatter,
     )
@@ -79,12 +106,12 @@ def main() -> int:
         type=Path,
         metavar="PATH",
         default=None,
-        help="Run git in this directory (default: current working directory).",
+        help="Run git commands in this directory (default: cwd).",
     )
     git_grp.add_argument(
         "--base",
         default="origin/main",
-        help="Merge base ref to compare against HEAD (see git diff A...B).",
+        help="Ref for git diff/log vs HEAD (see git diff BASE...HEAD).",
     )
 
     model_grp = parser.add_argument_group("model")
@@ -92,30 +119,118 @@ def main() -> int:
         "--provider",
         choices=("auto", "openai", "gemini"),
         default="auto",
-        help="LLM backend (auto: Gemini if GEMINI_API_KEY / GOOGLE_API_KEY, else OpenAI).",
+        help="LLM API: openai, gemini, or auto (GOOGLE_API_KEY wins over OPENAI if both set).",
     )
     model_grp.add_argument(
         "--tier",
         choices=("default", "pro"),
         default="default",
         metavar="TIER",
-        help="Preset: default=efficient, pro=strongest (see prgen.defaults).",
+        help="Model preset (default | pro; see prgen.defaults).",
     )
     model_grp.add_argument(
         "--model",
         default=None,
         metavar="ID",
-        help="Exact model id (overrides --tier).",
+        help="Override model id (ignores --tier).",
     )
 
     parser.add_argument(
         "--context",
         default="none",
         metavar="TEXT",
-        help="Extra instructions or context for the prompt.",
+        help="Extra text merged into the prompt.",
     )
 
+    sub = parser.add_subparsers(
+        dest="cmd",
+        required=False,
+        metavar="COMMAND",
+        help="config — API keys (default: run interactive if no sub-action)",
+    )
+    p_cfg = sub.add_parser(
+        "config",
+        prog="prgen config",
+        description="Manage ~/.config/prgen/.env. Run with no further arguments for interactive key entry.",
+        formatter_class=_HelpFormatter,
+    )
+    cfg_sub = p_cfg.add_subparsers(
+        dest="cfg_action",
+        required=False,
+        metavar="ACTION",
+        help="set | unset | path (omit for interactive prompts)",
+    )
+
+    p_set = cfg_sub.add_parser("set", help="Write KEY=VALUE to the user config file")
+    p_set.add_argument("key", help="OPENAI_API_KEY or GOOGLE_API_KEY")
+    p_set.add_argument(
+        "value",
+        help="Secret, or '-' to read from stdin",
+    )
+
+    p_unset = cfg_sub.add_parser("unset", help="Remove KEY from the user config file")
+    p_unset.add_argument("key")
+
+    cfg_sub.add_parser("path", help="Print path to ~/.config/prgen/.env")
+
+    return parser
+
+
+def _dispatch_config(args: argparse.Namespace) -> int:
+    """Handle prgen config [ACTION]. No ACTION => interactive."""
+    if getattr(args, "cfg_action", None) is None:
+        return run_interactive_config()
+
+    try:
+        if args.cfg_action == "set":
+            val = args.value
+            if val == "-":
+                val = sys.stdin.read()
+            val = val.strip("\n\r")
+            path = set_user_key(args.key, val)
+            print(f"Wrote {args.key} to {path}", file=sys.stderr)
+        elif args.cfg_action == "unset":
+            path = unset_user_key(args.key)
+            print(f"Removed {args.key} from {path}", file=sys.stderr)
+        elif args.cfg_action == "path":
+            print(user_env_path())
+    except ValueError as exc:
+        print(f"prgen config: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def resolve_credentials(provider: str) -> tuple[str, str]:
+    """Return (backend, api_key). Raises ValueError if misconfigured."""
+    openai_key = os.getenv("OPENAI_API_KEY")
+    google_key = os.getenv("GOOGLE_API_KEY")
+
+    if provider == "openai":
+        if not openai_key:
+            raise ValueError(
+                "OPENAI_API_KEY is required for --provider openai.\n\n" + _api_key_setup_hint()
+            )
+        return "openai", openai_key
+    if provider == "gemini":
+        if not google_key:
+            raise ValueError(
+                "GOOGLE_API_KEY is required for --provider gemini.\n\n" + _api_key_setup_hint()
+            )
+        return "gemini", google_key
+
+    if google_key:
+        return "gemini", google_key
+    if openai_key:
+        return "openai", openai_key
+    raise ValueError("No API key found.\n\n" + _api_key_setup_hint())
+
+
+def main() -> int:
+    parser = _build_parser()
     args = parser.parse_args()
+
+    if getattr(args, "cmd", None) == "config":
+        return _dispatch_config(args)
 
     git_cwd: Path | None = None
     if args.repo is not None:
@@ -124,13 +239,12 @@ def main() -> int:
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        load_dotenv(git_cwd / ".env")
-    load_dotenv()
+    load_prgen_env()
 
     try:
         backend, api_key = resolve_credentials(args.provider)
     except ValueError as exc:
-        print(str(exc), file=sys.stderr)
+        print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
     tier: ModelTier = args.tier
