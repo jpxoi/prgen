@@ -2,7 +2,6 @@
 name = "prgen"
 version = "0.1.0"
 description = "Generate PR titles and descriptions from git diff"
-readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "google-genai>=1.70.0",
@@ -22,3 +21,6 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+prgen = ["prompts/*.txt"]
