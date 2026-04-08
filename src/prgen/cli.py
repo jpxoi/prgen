@@ -30,9 +30,9 @@ class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
 
 def _api_key_setup_hint() -> str:
     return (
-        "  prgen config\n"
-        "  or:  export OPENAI_API_KEY / GOOGLE_API_KEY\n"
-        "  (Project .env files are not loaded; use ~/.config/prgen/config.json or the environment.)"
+        "  prgen config              → writes ~/.config/prgen/config.json\n"
+        "  export OPENAI_API_KEY …  and/or  GOOGLE_API_KEY …\n"
+        "Repository .env files are not read; only this JSON file and your environment."
     )
 
 
@@ -44,16 +44,16 @@ def extract_tag(text: str, tag: str) -> str | None:
 def run_interactive_config() -> int:
     """Prompt for OPENAI_API_KEY and GOOGLE_API_KEY; write ~/.config/prgen/config.json."""
     if not sys.stdin.isatty():
-        print("prgen config: interactive mode requires a terminal.", file=sys.stderr)
+        print("prgen: `config` needs an interactive terminal (stdin is not a TTY).", file=sys.stderr)
         return 1
 
     print(
-        "API keys for prgen (hidden input). Leave blank to skip.\n",
+        "Enter API keys (hidden). Leave blank to skip a line.\n",
         file=sys.stderr,
     )
     prompts: list[tuple[str, str]] = [
         ("OPENAI_API_KEY", "OpenAI"),
-        ("GOOGLE_API_KEY", "Google AI Studio / Gemini (GOOGLE_API_KEY)"),
+        ("GOOGLE_API_KEY", "Google AI / Gemini"),
     ]
     to_save: dict[str, str] = {}
     for env_key, label in prompts:
@@ -67,14 +67,14 @@ def run_interactive_config() -> int:
             to_save[env_key] = value
 
     if not to_save:
-        print("Nothing saved (no keys entered).", file=sys.stderr)
+        print("No keys saved (all lines were empty).", file=sys.stderr)
         return 0
 
     try:
         for key, value in to_save.items():
             set_user_key(key, value)
     except ValueError as exc:
-        print(f"prgen config: {exc}", file=sys.stderr)
+        print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
     print(
@@ -146,32 +146,35 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="cmd",
         required=False,
         metavar="COMMAND",
-        help="config: manage API keys (~/.config/prgen/config.json)",
+        help="config — store API keys in ~/.config/prgen/config.json",
     )
     p_cfg = sub.add_parser(
         "config",
         prog="prgen config",
-        description="Manage ~/.config/prgen/config.json. Run with no further arguments for interactive key entry.",
+        description=(
+            "API keys live in ~/.config/prgen/config.json. "
+            "Run `prgen config` with no subcommand to enter them interactively."
+        ),
         formatter_class=_HelpFormatter,
     )
     cfg_sub = p_cfg.add_subparsers(
         dest="cfg_action",
         required=False,
         metavar="ACTION",
-        help="set | unset | path (omit for interactive prompts)",
+        help="set | unset | path (omit = interactive)",
     )
 
-    p_set = cfg_sub.add_parser("set", help="Write KEY=VALUE to the user config file")
+    p_set = cfg_sub.add_parser("set", help="Set KEY in the JSON config file")
     p_set.add_argument("key", help="OPENAI_API_KEY or GOOGLE_API_KEY")
     p_set.add_argument(
         "value",
         help="Secret, or '-' to read from stdin",
     )
 
-    p_unset = cfg_sub.add_parser("unset", help="Remove KEY from the user config file")
+    p_unset = cfg_sub.add_parser("unset", help="Remove KEY from the JSON config file")
     p_unset.add_argument("key")
 
-    cfg_sub.add_parser("path", help="Print path to config.json")
+    cfg_sub.add_parser("path", help="Print the JSON config file path")
 
     return parser
 
@@ -195,7 +198,7 @@ def _dispatch_config(args: argparse.Namespace) -> int:
         elif args.cfg_action == "path":
             print(user_config_path())
     except ValueError as exc:
-        print(f"prgen config: {exc}", file=sys.stderr)
+        print(f"prgen: {exc}", file=sys.stderr)
         return 1
     return 0
 
@@ -208,13 +211,13 @@ def resolve_credentials(provider: str) -> tuple[str, str]:
     if provider == "openai":
         if not openai_key:
             raise ValueError(
-                "OPENAI_API_KEY is required for --provider openai.\n\n" + _api_key_setup_hint()
+                "Missing OPENAI_API_KEY (--provider openai).\n\n" + _api_key_setup_hint()
             )
         return "openai", openai_key
     if provider == "gemini":
         if not google_key:
             raise ValueError(
-                "GOOGLE_API_KEY is required for --provider gemini.\n\n" + _api_key_setup_hint()
+                "Missing GOOGLE_API_KEY (--provider gemini).\n\n" + _api_key_setup_hint()
             )
         return "gemini", google_key
 
@@ -222,7 +225,7 @@ def resolve_credentials(provider: str) -> tuple[str, str]:
         return "gemini", google_key
     if openai_key:
         return "openai", openai_key
-    raise ValueError("No API key found.\n\n" + _api_key_setup_hint())
+    raise ValueError("No API keys found (need OPENAI_API_KEY and/or GOOGLE_API_KEY).\n\n" + _api_key_setup_hint())
 
 
 def main() -> int:

@@ -106,9 +106,10 @@ def _read_config_file() -> dict[str, str]:
 
 
 def load_prgen_env() -> None:
-    """Load keys from config.json into the process environment (setdefault only).
+    """Merge keys from config.json into os.environ (setdefault only).
 
-    Project/cwd `.env` files are not loaded. Migrates legacy ~/.config/prgen/.env once.
+    Does not load repository or cwd `.env` files. Migrates a legacy `~/.config/prgen/.env`
+    into `config.json` once if present.
     """
     _maybe_migrate_legacy_dotenv()
     data = _read_config_file()
@@ -141,7 +142,7 @@ def unset_user_key(key: str) -> Path:
         )
     path = user_config_path()
     if not path.is_file():
-        raise ValueError(f"No config file at {path}")
+        raise ValueError(f"No config file: {path}")
     data = _read_config_file()
     if k not in data:
         raise ValueError(f"Key {k!r} not found in {path}")

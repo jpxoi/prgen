@@ -11,9 +11,9 @@ Set API keys via your **shell environment** or **`~/.config/prgen/config.json`**
 
 **prgen does not read `.env` in the project you pass with `-C` or in the current directory**, so API keys meant for that application are not picked up for PR generation. Use **`prgen config`** or export variables in your shell.
 
-If `config.json` exists, it is loaded with `setdefault` (same idea as before: exported env vars win). Override the config directory with **`XDG_CONFIG_HOME`** (`$XDG_CONFIG_HOME/prgen/config.json`).
+Exported variables still take precedence over values in **`config.json`**. To use another config directory, set **`XDG_CONFIG_HOME`** (file is `$XDG_CONFIG_HOME/prgen/config.json`).
 
-If you still have a legacy **`~/.config/prgen/.env`**, it is migrated once into **`config.json`** and then removed.
+A one-time migration copies **`~/.config/prgen/.env`** into **`config.json`** if the JSON file does not exist yet, then deletes **`.env`**.
 
 ### Set keys from the CLI
 
