@@ -1,5 +1,5 @@
 [project]
-name = "prgen"
+name = "prgen-cli"
 version = "0.2.0"
 description = "Generate PR titles and descriptions from git diff"
 readme = "README.md"

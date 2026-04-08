@@ -13,12 +13,14 @@ Licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only): yo
 
 ## Install
 
-From [PyPI](https://pypi.org/project/prgen/):
+The PyPI package name is **`prgen-cli`** (the name `prgen` is already used by another project). The command after install is still **`prgen`**.
+
+From [PyPI](https://pypi.org/project/prgen-cli/):
 
 ```bash
-pip install prgen
+pip install prgen-cli
 # or
-uv tool install prgen
+uv tool install prgen-cli
 ```
 
 From a clone (installs all dependencies):
