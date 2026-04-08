@@ -215,7 +215,7 @@ def run_interactive_config() -> int:
         print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
-    console.print(f"\n[green]Saved[/green] [dim]{user_config_path()}[/dim]\n")
+    console.print("\n[green]Saved.[/green]\n")
     _print_config_table(console)
     return 0
 
