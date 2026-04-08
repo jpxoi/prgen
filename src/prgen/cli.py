@@ -30,9 +30,8 @@ class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
 
 def _api_key_setup_hint() -> str:
     return (
-        "  prgen config              → writes ~/.config/prgen/config.json\n"
-        "  export OPENAI_API_KEY …  and/or  GOOGLE_API_KEY …\n"
-        "Repository .env files are not read; only this JSON file and your environment."
+        "Run: prgen config\n"
+        "Keys live in ~/.config/prgen/config.json (prgen config set …, or edit that file)."
     )
 
 
@@ -119,7 +118,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--provider",
         choices=("auto", "openai", "gemini"),
         default="auto",
-        help="LLM API: openai, gemini, or auto (GOOGLE_API_KEY wins over OPENAI if both set).",
+        help="LLM API: openai, gemini, or auto (prefers Gemini when both keys exist in config).",
     )
     model_grp.add_argument(
         "--tier",
@@ -225,7 +224,7 @@ def resolve_credentials(provider: str) -> tuple[str, str]:
         return "gemini", google_key
     if openai_key:
         return "openai", openai_key
-    raise ValueError("No API keys found (need OPENAI_API_KEY and/or GOOGLE_API_KEY).\n\n" + _api_key_setup_hint())
+    raise ValueError("No API keys configured.\n\n" + _api_key_setup_hint())
 
 
 def main() -> int:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 
 # Keys prgen may persist via `prgen config set` (avoid arbitrary file writes).
@@ -29,47 +28,6 @@ def config_dir() -> Path:
 def user_config_path() -> Path:
     """Machine-wide API key file (JSON)."""
     return config_dir() / CONFIG_FILENAME
-
-
-def _parse_legacy_dotenv(content: str) -> dict[str, str]:
-    """Minimal KEY=value parser (no python-dotenv)."""
-    out: dict[str, str] = {}
-    for line in content.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", line)
-        if not m:
-            continue
-        key, val = m.group(1), m.group(2).strip()
-        if val.startswith('"') and val.endswith('"'):
-            val = val[1:-1].replace('\\"', '"')
-        elif val.startswith("'") and val.endswith("'"):
-            val = val[1:-1]
-        if key in SUPPORTED_CONFIG_KEYS:
-            out[key] = val
-    return out
-
-
-def _maybe_migrate_legacy_dotenv() -> None:
-    """If config.json is missing but ~/.config/prgen/.env exists, import then remove .env."""
-    path = user_config_path()
-    if path.is_file():
-        return
-    legacy = config_dir() / ".env"
-    if not legacy.is_file():
-        return
-    try:
-        data = _parse_legacy_dotenv(legacy.read_text(encoding="utf-8"))
-    except OSError:
-        return
-    if not data:
-        return
-    _atomic_write_json(path, data)
-    try:
-        legacy.unlink()
-    except OSError:
-        pass
 
 
 def _atomic_write_json(path: Path, data: dict[str, str]) -> None:
@@ -106,12 +64,7 @@ def _read_config_file() -> dict[str, str]:
 
 
 def load_prgen_env() -> None:
-    """Merge keys from config.json into os.environ (setdefault only).
-
-    Does not load repository or cwd `.env` files. Migrates a legacy `~/.config/prgen/.env`
-    into `config.json` once if present.
-    """
-    _maybe_migrate_legacy_dotenv()
+    """Merge keys from config.json into os.environ (setdefault only)."""
     data = _read_config_file()
     for key, value in data.items():
         os.environ.setdefault(key, value)

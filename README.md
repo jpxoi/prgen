@@ -4,16 +4,12 @@ Generate a pull request title and description from `git diff` and commit history
 
 ## Setup
 
-Set API keys via your **shell environment** or **`~/.config/prgen/config.json`** (see below). Variables:
+Store API keys in **`~/.config/prgen/config.json`** using **`prgen config`** (interactive prompts, or `prgen config set …`). Supported fields:
 
 - `OPENAI_API_KEY` — OpenAI
 - `GOOGLE_API_KEY` — Google AI Studio / Gemini
 
-**prgen does not read `.env` in the project you pass with `-C` or in the current directory**, so API keys meant for that application are not picked up for PR generation. Use **`prgen config`** or export variables in your shell.
-
-Exported variables still take precedence over values in **`config.json`**. To use another config directory, set **`XDG_CONFIG_HOME`** (file is `$XDG_CONFIG_HOME/prgen/config.json`).
-
-A one-time migration copies **`~/.config/prgen/.env`** into **`config.json`** if the JSON file does not exist yet, then deletes **`.env`**.
+Override the config directory with **`XDG_CONFIG_HOME`** (file is `$XDG_CONFIG_HOME/prgen/config.json`).
 
 ### Set keys from the CLI
 
