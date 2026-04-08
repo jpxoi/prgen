@@ -1,7 +1,5 @@
 from dataclasses import dataclass
 
-from openai import OpenAI
-
 from prgen.defaults import OPENAI_MODELS
 
 
@@ -11,6 +9,13 @@ class OpenAIProvider:
     model: str = OPENAI_MODELS["default"]
 
     def generate(self, prompt: str) -> str:
+        try:
+            from openai import OpenAI
+        except ImportError as exc:
+            raise ImportError(
+                "The OpenAI SDK is not installed. Install with: pip install openai"
+            ) from exc
+
         client = OpenAI(api_key=self.api_key)
 
         response = client.responses.create(
