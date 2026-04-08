@@ -8,7 +8,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from prgen.config import load_prgen_env, set_user_key, unset_user_key, user_env_path
+from prgen.config import load_prgen_env, set_user_key, unset_user_key, user_config_path
 from prgen.defaults import ModelTier, model_for_tier
 from prgen.git_utils import GitRefError, get_commits, get_diff, git_repo_root, verify_base_ref
 from prgen.prompting import build_prompt, load_prompt_template
@@ -32,7 +32,7 @@ def _api_key_setup_hint() -> str:
     return (
         "  prgen config\n"
         "  or:  export OPENAI_API_KEY / GOOGLE_API_KEY\n"
-        "  (Project .env files are not loaded; use ~/.config/prgen/.env or the environment.)"
+        "  (Project .env files are not loaded; use ~/.config/prgen/config.json or the environment.)"
     )
 
 
@@ -42,7 +42,7 @@ def extract_tag(text: str, tag: str) -> str | None:
 
 
 def run_interactive_config() -> int:
-    """Prompt for OPENAI_API_KEY and GOOGLE_API_KEY; write ~/.config/prgen/.env."""
+    """Prompt for OPENAI_API_KEY and GOOGLE_API_KEY; write ~/.config/prgen/config.json."""
     if not sys.stdin.isatty():
         print("prgen config: interactive mode requires a terminal.", file=sys.stderr)
         return 1
@@ -78,7 +78,7 @@ def run_interactive_config() -> int:
         return 1
 
     print(
-        f"Saved {len(to_save)} key(s) to {user_env_path()}",
+        f"Saved {len(to_save)} key(s) to {user_config_path()}",
         file=sys.stderr,
     )
     return 0
@@ -146,12 +146,12 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="cmd",
         required=False,
         metavar="COMMAND",
-        help="config — API keys (default: run interactive if no sub-action)",
+        help="config: manage API keys (~/.config/prgen/config.json)",
     )
     p_cfg = sub.add_parser(
         "config",
         prog="prgen config",
-        description="Manage ~/.config/prgen/.env. Run with no further arguments for interactive key entry.",
+        description="Manage ~/.config/prgen/config.json. Run with no further arguments for interactive key entry.",
         formatter_class=_HelpFormatter,
     )
     cfg_sub = p_cfg.add_subparsers(
@@ -171,7 +171,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_unset = cfg_sub.add_parser("unset", help="Remove KEY from the user config file")
     p_unset.add_argument("key")
 
-    cfg_sub.add_parser("path", help="Print path to ~/.config/prgen/.env")
+    cfg_sub.add_parser("path", help="Print path to config.json")
 
     return parser
 
@@ -193,7 +193,7 @@ def _dispatch_config(args: argparse.Namespace) -> int:
             path = unset_user_key(args.key)
             print(f"Removed {args.key} from {path}", file=sys.stderr)
         elif args.cfg_action == "path":
-            print(user_env_path())
+            print(user_config_path())
     except ValueError as exc:
         print(f"prgen config: {exc}", file=sys.stderr)
         return 1
@@ -239,7 +239,11 @@ def main() -> int:
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-    load_prgen_env()
+    try:
+        load_prgen_env()
+    except ValueError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        return 1
 
     try:
         backend, api_key = resolve_credentials(args.provider)
