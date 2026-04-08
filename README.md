@@ -4,7 +4,7 @@ Generate a pull request title and description from `git diff` and commit history
 
 **Author:** Jean Paul Fernandez · [github.com/jpxoi/prgen](https://github.com/jpxoi/prgen)
 
-Licensed under the [MIT License](LICENSE) (copyright notice must be preserved in copies).
+Licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only): you may share and modify this program under those terms; see the license file for full conditions.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ Licensed under the [MIT License](LICENSE) (copyright notice must be preserved in
 
 ## Install
 
-From [PyPI](https://pypi.org/project/prgen/) (after you publish):
+From [PyPI](https://pypi.org/project/prgen/):
 
 ```bash
 pip install prgen
@@ -34,26 +34,49 @@ uv run ruff format .
 uv run ruff check .
 ```
 
-### Publish (maintainers)
-
-```bash
-uv build
-uv publish
-```
-
 ## Setup
 
 Store settings in **`~/.config/prgen/config.json`** using **`prgen config`** (interactive prompts, or `prgen config set …`). Supported fields:
 
-- `OPENAI_API_KEY` — OpenAI
-- `GOOGLE_API_KEY` — Google AI Studio / Gemini
-- `base` — merge base ref (e.g. `main`, `origin/master`) when you omit **`--base`**
-- `provider` — `auto`, `openai`, or `gemini` when you omit **`--provider`**
-- `tier` — `default` or `pro` when you omit **`--tier`**
-
-Explicit CLI flags always win over these defaults.
+- `OPENAI_API_KEY` — OpenAI API key (also merged into the environment when you run `prgen`, if not already set)
+- `GOOGLE_API_KEY` — Google AI Studio / Gemini API key (same behavior)
+- `base` — optional default for **`--base`** (see [Defaults](#defaults) below)
+- `provider` — optional default for **`--provider`**
+- `tier` — optional default for **`--tier`**
 
 Override the config directory with **`XDG_CONFIG_HOME`** (file is `$XDG_CONFIG_HOME/prgen/config.json`).
+
+## Defaults
+
+Defaults apply to the **main** `prgen` command (generating a PR summary), not to `prgen config …` subcommands.
+
+### Built-in CLI defaults (no config file)
+
+If you do not pass a flag and the key is **not** set in `config.json`, prgen uses:
+
+| What | Default | Meaning |
+|------|---------|--------|
+| Git repo | current directory | Diff and log are for the repo you run from. Use **`-C` / `--repo`** for another tree. |
+| **`--base`** | `origin/main` | Compare `HEAD` to this ref (`git diff` / `git log` vs merge base). The ref must exist locally (e.g. run **`git fetch origin`** or use a local branch like `main`). |
+| **`--provider`** | `auto` | Pick a backend from your API keys: **Gemini** if `GOOGLE_API_KEY` is set, otherwise **OpenAI** if `OPENAI_API_KEY` is set. If neither is set, prgen exits with an error until you configure keys. |
+| **`--tier`** | `default` | Cheaper/faster model preset. **`pro`** selects a stronger model for the chosen provider. |
+| **`--model`** | *(unset)* | Use the model for the current **`--tier`** (see presets in the source under `defaults.py`). **`--model ID`** overrides **`--tier`** entirely. |
+| **`--context`** | `none` | Extra text merged into the prompt; the literal string **`none`** means “no extra context” unless you change it. |
+
+### Optional overrides from `config.json`
+
+If **`base`**, **`provider`**, or **`tier`** appear in `config.json`, they **replace** the built-in defaults **only when you do not pass the matching flag**.
+
+- Example: `base` in JSON is `main`, and you run **`prgen`** with no **`--base`** → effective base is **`main`**.
+- Example: same config, but you run **`prgen --base origin/main`** → **`--base`** wins; the file is ignored for that run.
+
+**`--model`** and **`--context`** are not read from the JSON file; only **`base`**, **`provider`**, and **`tier`** are.
+
+### Summary
+
+- **Config file** fills in **`--base`**, **`--provider`**, and **`--tier`** when those flags are omitted.
+- **Explicit flags** always override the file.
+- **`auto`** chooses Gemini vs OpenAI from which API keys are available (see **`--provider`** above).
 
 ### Set keys from the CLI
 
@@ -96,7 +119,6 @@ Then `prgen` is available in new shells (ensure your tool install `bin` director
 
 ## Options
 
-See `prgen --help` for flags. Notes:
+See **`prgen --help`** for all flags. In addition to [Defaults](#defaults):
 
-- **`--base`** defaults to `origin/main`, unless **`base`** is set in the JSON file. That ref must exist (run `git fetch origin`) or use a local branch name such as `--base main`.
-- If there is **no diff and no commits** vs the base, prgen exits with an error.
+- If there is **no diff and no commits** compared to **`--base`**, prgen exits with an error (nothing to summarize).

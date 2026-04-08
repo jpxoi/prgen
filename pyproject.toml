@@ -4,8 +4,13 @@ version = "0.1.4"
 description = "Generate PR titles and descriptions from git diff"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { file = "LICENSE" }
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 authors = [{ name = "Jean Paul Fernandez" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+]
 dependencies = [
     "google-genai>=1.70.0",
     "openai>=2.30.0",
@@ -21,7 +26,7 @@ Repository = "https://github.com/jpxoi/prgen"
 prgen = "prgen.cli:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
