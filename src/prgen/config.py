@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, cast, get_args
 
 from prgen.defaults import ModelTier, ProviderChoice
 
@@ -22,7 +22,9 @@ SETTINGS_KEYS = frozenset({"base", "provider", "tier"})
 
 PERSISTED_KEYS = SECRET_KEYS | SETTINGS_KEYS
 
-PersistedConfigKey = Literal["OPENAI_API_KEY", "GOOGLE_API_KEY", "base", "provider", "tier"]
+PersistedConfigKey = Literal[
+    "OPENAI_API_KEY", "GOOGLE_API_KEY", "base", "provider", "tier"
+]
 assert frozenset(get_args(PersistedConfigKey)) == PERSISTED_KEYS
 
 CONFIG_FILENAME = "config.json"
@@ -70,7 +72,9 @@ def _normalize_raw_dict(raw: dict) -> dict[str, str]:
     return out
 
 
-def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = None) -> None:
+def validate_persisted_config(
+    data: dict[str, str], *, path_hint: Path | None = None
+) -> None:
     """Raise ValueError if base/provider/tier are present but invalid."""
     loc = f" in {path_hint}" if path_hint else ""
     if "base" in data and not data["base"].strip():
@@ -150,7 +154,9 @@ def public_config_rows() -> list[tuple[str, str, bool]]:
     return rows
 
 
-def read_cli_defaults_from_config() -> tuple[str | None, ProviderChoice | None, ModelTier | None]:
+def read_cli_defaults_from_config() -> tuple[
+    str | None, ProviderChoice | None, ModelTier | None
+]:
     """Optional base, provider, tier from config.json (CLI uses when flags are omitted)."""
     data = _read_raw_config()
     base: str | None = None
@@ -160,10 +166,10 @@ def read_cli_defaults_from_config() -> tuple[str | None, ProviderChoice | None, 
             base = b
     provider: ProviderChoice | None = None
     if "provider" in data:
-        provider = data["provider"]  # validated in _read_raw_config
+        provider = cast(ProviderChoice, data["provider"])
     tier: ModelTier | None = None
     if "tier" in data:
-        tier = data["tier"]  # type: ignore[assignment]
+        tier = cast(ModelTier, data["tier"])
     return base, provider, tier
 
 

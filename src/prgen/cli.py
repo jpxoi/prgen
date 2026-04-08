@@ -26,7 +26,13 @@ from prgen.config import (
     user_config_path,
 )
 from prgen.defaults import ModelTier, ProviderChoice, model_for_tier
-from prgen.git_utils import GitRefError, get_commits, get_diff, git_repo_root, verify_base_ref
+from prgen.git_utils import (
+    GitRefError,
+    get_commits,
+    get_diff,
+    git_repo_root,
+    verify_base_ref,
+)
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.providers.gemini_provider import GeminiProvider
 from prgen.providers.openai_provider import OpenAIProvider
@@ -83,7 +89,10 @@ def _print_config_table(console: Console) -> None:
 def run_interactive_config() -> int:
     """Interactive wizard for ~/.config/prgen/config.json (all persisted keys)."""
     if not sys.stdin.isatty():
-        print("prgen: `config` needs an interactive terminal (stdin is not a TTY).", file=sys.stderr)
+        print(
+            "prgen: `config` needs an interactive terminal (stdin is not a TTY).",
+            file=sys.stderr,
+        )
         return 1
 
     console = Console(stderr=True)
@@ -120,7 +129,7 @@ def run_interactive_config() -> int:
                 f"{label}{hint}",
                 password=True,
             )
-        except (EOFError, KeyboardInterrupt):
+        except EOFError, KeyboardInterrupt:
             console.print("\n[yellow]Aborted.[/yellow]")
             return 1
         line = (line or "").strip()
@@ -138,7 +147,7 @@ def run_interactive_config() -> int:
             "Merge base ref (git)",
             default=cur_base,
         ).strip()
-    except (EOFError, KeyboardInterrupt):
+    except EOFError, KeyboardInterrupt:
         console.print("\n[yellow]Aborted.[/yellow]")
         return 1
     if raw_base == "-":
@@ -158,7 +167,7 @@ def run_interactive_config() -> int:
                 "Provider [auto|openai|gemini]",
                 default=prompt_p,
             ).strip()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError, KeyboardInterrupt:
             console.print("\n[yellow]Aborted.[/yellow]")
             return 1
         if raw_p == "-":
@@ -185,7 +194,7 @@ def run_interactive_config() -> int:
                 "Model tier [default|pro]",
                 default=prompt_t,
             ).strip()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError, KeyboardInterrupt:
             console.print("\n[yellow]Aborted.[/yellow]")
             return 1
         if raw_t == "-":
@@ -228,13 +237,15 @@ def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
     if provider == "openai":
         if not openai_key:
             raise ValueError(
-                "Missing OPENAI_API_KEY (--provider openai).\n\n" + _api_key_setup_hint()
+                "Missing OPENAI_API_KEY (--provider openai).\n\n"
+                + _api_key_setup_hint()
             )
         return "openai", openai_key
     if provider == "gemini":
         if not google_key:
             raise ValueError(
-                "Missing GOOGLE_API_KEY (--provider gemini).\n\n" + _api_key_setup_hint()
+                "Missing GOOGLE_API_KEY (--provider gemini).\n\n"
+                + _api_key_setup_hint()
             )
         return "gemini", google_key
 
@@ -308,9 +319,13 @@ def run_summarize(
 
         with loading(model=model_id):
             if backend == "openai":
-                output = OpenAIProvider(api_key=api_key, model=model_id).generate(prompt)
+                output = OpenAIProvider(api_key=api_key, model=model_id).generate(
+                    prompt
+                )
             else:
-                output = GeminiProvider(api_key=api_key, model=model_id).generate(prompt)
+                output = GeminiProvider(api_key=api_key, model=model_id).generate(
+                    prompt
+                )
 
         summary = extract_tag(output, "summary")
         body = extract_tag(output, "body")
@@ -396,11 +411,20 @@ def _root(
     if ctx.invoked_subcommand is not None:
         return
     cfg_base, cfg_provider, cfg_tier = read_cli_defaults_from_config()
-    if ctx.get_parameter_source("base") == ParameterSource.DEFAULT and cfg_base is not None:
+    if (
+        ctx.get_parameter_source("base") == ParameterSource.DEFAULT
+        and cfg_base is not None
+    ):
         base = cfg_base
-    if ctx.get_parameter_source("provider") == ParameterSource.DEFAULT and cfg_provider is not None:
+    if (
+        ctx.get_parameter_source("provider") == ParameterSource.DEFAULT
+        and cfg_provider is not None
+    ):
         provider = cfg_provider
-    if ctx.get_parameter_source("tier") == ParameterSource.DEFAULT and cfg_tier is not None:
+    if (
+        ctx.get_parameter_source("tier") == ParameterSource.DEFAULT
+        and cfg_tier is not None
+    ):
         tier = cfg_tier
     raise typer.Exit(
         run_summarize(

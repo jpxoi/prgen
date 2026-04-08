@@ -20,7 +20,9 @@ def _stdout_console() -> Console:
 
 
 @contextmanager
-def loading(message: str = "Generating PR summary", *, model: str | None = None) -> Iterator[None]:
+def loading(
+    message: str = "Generating PR summary", *, model: str | None = None
+) -> Iterator[None]:
     """Show a Rich spinner on stderr while the block runs (no-op if stderr is not a TTY)."""
     if not sys.stderr.isatty():
         yield
@@ -64,6 +66,8 @@ def print_pr_summary(
         return
 
     console.print()
-    console.print("[bold yellow]Model output[/bold yellow] [dim](no <summary>/<body> tags)[/dim]")
+    console.print(
+        "[bold yellow]Model output[/bold yellow] [dim](no <summary>/<body> tags)[/dim]"
+    )
     console.print(Text(text))
     console.print()
