@@ -33,7 +33,10 @@ def _ollama_user_message(exc: BaseException) -> str:
         return f"Ollama: request failed — is `ollama serve` running? {_trim(exc.error)}"
     if isinstance(exc, ResponseError):
         if exc.status_code == 404:
-            return "Ollama: model not found — pull it with `ollama pull <name>` or fix --model."
+            return (
+                "Ollama: model not found — run `ollama pull <name>`, fix --model, "
+                "or retry with --pull."
+            )
         return f"Ollama: {_trim(str(exc))}"
     return f"Ollama: {_trim(str(exc))}"
 
