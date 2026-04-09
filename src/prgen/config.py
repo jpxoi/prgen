@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import Literal, cast, get_args
+from urllib.parse import urlparse
 
 from prgen.defaults import ModelTier, ProviderChoice
 
@@ -17,12 +18,22 @@ SECRET_KEYS = frozenset(
     }
 )
 
+# Non-secret env merged via load_prgen_env (Ollama HTTP client reads OLLAMA_HOST).
+ENV_KEYS = frozenset({"OLLAMA_HOST"})
+
 # Optional CLI defaults (same JSON file).
 SETTINGS_KEYS = frozenset({"base", "provider", "tier"})
 
-PERSISTED_KEYS = SECRET_KEYS | SETTINGS_KEYS
+PERSISTED_KEYS = SECRET_KEYS | ENV_KEYS | SETTINGS_KEYS
 
-PersistedConfigKey = Literal["OPENAI_API_KEY", "GOOGLE_API_KEY", "base", "provider", "tier"]
+PersistedConfigKey = Literal[
+    "OPENAI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OLLAMA_HOST",
+    "base",
+    "provider",
+    "tier",
+]
 assert frozenset(get_args(PersistedConfigKey)) == PERSISTED_KEYS
 
 CONFIG_FILENAME = "config.json"
@@ -70,6 +81,25 @@ def _normalize_raw_dict(raw: dict) -> dict[str, str]:
     return out
 
 
+def _validate_ollama_host(value: str, *, path_hint: Path | None = None) -> None:
+    loc = f" in {path_hint}" if path_hint else ""
+    host = value.strip()
+    if not host:
+        raise ValueError(f"config key 'OLLAMA_HOST' must be non-empty if set{loc}")
+
+    parsed = urlparse(host)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"config key 'OLLAMA_HOST' must use http or https{loc}; got {host!r}")
+    if not parsed.hostname:
+        raise ValueError(f"config key 'OLLAMA_HOST' must include a host{loc}; got {host!r}")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(
+            f"config key 'OLLAMA_HOST' has an invalid port{loc}; got {host!r}"
+        ) from exc
+
+
 def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = None) -> None:
     """Raise ValueError if base/provider/tier are present but invalid."""
     loc = f" in {path_hint}" if path_hint else ""
@@ -77,14 +107,16 @@ def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = 
         raise ValueError(f"config key 'base' must be non-empty{loc}")
     if "provider" in data:
         p = data["provider"]
-        if p not in ("auto", "openai", "gemini"):
+        if p not in ("auto", "openai", "gemini", "ollama"):
             raise ValueError(
-                f"config key 'provider' must be auto, openai, or gemini{loc}; got {p!r}"
+                f"config key 'provider' must be auto, openai, gemini, or ollama{loc}; got {p!r}"
             )
     if "tier" in data:
         t = data["tier"]
         if t not in ("default", "pro"):
             raise ValueError(f"config key 'tier' must be default or pro{loc}; got {t!r}")
+    if "OLLAMA_HOST" in data:
+        _validate_ollama_host(data["OLLAMA_HOST"], path_hint=path_hint)
 
 
 def _read_raw_config() -> dict[str, str]:
@@ -110,9 +142,9 @@ def read_persisted_config() -> dict[str, str]:
 
 
 def load_prgen_env() -> None:
-    """Merge secret keys from config.json into os.environ (setdefault only)."""
+    """Merge secrets and env keys from config.json into os.environ (setdefault only)."""
     data = _read_raw_config()
-    for key in SECRET_KEYS:
+    for key in SECRET_KEYS | ENV_KEYS:
         if key in data:
             os.environ.setdefault(key, data[key])
 
@@ -120,6 +152,7 @@ def load_prgen_env() -> None:
 DISPLAY_KEY_ORDER: tuple[str, ...] = (
     "OPENAI_API_KEY",
     "GOOGLE_API_KEY",
+    "OLLAMA_HOST",
     "base",
     "provider",
     "tier",
@@ -138,6 +171,9 @@ def public_config_rows() -> list[tuple[str, str, bool]]:
         if is_secret:
             raw = data.get(key, "")
             disp = "set" if (isinstance(raw, str) and raw.strip()) else "unset"
+        elif key in ENV_KEYS:
+            raw = data.get(key, "")
+            disp = str(raw).strip() if (isinstance(raw, str) and raw.strip()) else "unset"
         else:
             raw = data.get(key)
             if raw is None or not str(raw).strip():

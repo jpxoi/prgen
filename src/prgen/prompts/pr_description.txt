@@ -43,7 +43,7 @@ To create an effective pull request title and description, follow these steps:
 
 5. If the changes are related to a specific issue or ticket, include the reference (e.g., "Fixes #123" or "Relates to JIRA-456") at the end of the pull request message 
 
-Write your title inside <summary> tags and your description inside <body> tags and include no other text.
+Write your title inside <summary> tags and your description inside <body> tags and include no other text. Use only plain literal `<summary>` and `<body>` tags with no attributes or extra markup.
 
 Example output structure:
 
@@ -54,4 +54,4 @@ Example output structure:
 [pull-request-body]
 </body>
 
-Based on the provided code diff, commit list, and any additional context, create a concise but meaningful pull request title and body following the instructions above
+Based on the provided code diff, commit list, and any additional context, create a concise but meaningful pull request title and body following the instructions above.
