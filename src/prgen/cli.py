@@ -330,22 +330,23 @@ def run_summarize(
         )
 
         try:
-            with loading(model=model_id):
-                if backend == "openai":
-                    from prgen.providers.openai_provider import OpenAIProvider
+            if backend == "ollama":
+                from prgen.providers.ollama_provider import OllamaProvider
 
-                    output = OpenAIProvider(api_key=api_key, model=model_id).generate(prompt)
-                elif backend == "gemini":
-                    from prgen.providers.gemini_provider import GeminiProvider
+                output = OllamaProvider(
+                    model=model_id,
+                    pull_if_missing=ollama_pull_if_missing,
+                ).generate(prompt)
+            else:
+                with loading(model=model_id):
+                    if backend == "openai":
+                        from prgen.providers.openai_provider import OpenAIProvider
 
-                    output = GeminiProvider(api_key=api_key, model=model_id).generate(prompt)
-                else:
-                    from prgen.providers.ollama_provider import OllamaProvider
+                        output = OpenAIProvider(api_key=api_key, model=model_id).generate(prompt)
+                    else:
+                        from prgen.providers.gemini_provider import GeminiProvider
 
-                    output = OllamaProvider(
-                        model=model_id,
-                        pull_if_missing=ollama_pull_if_missing,
-                    ).generate(prompt)
+                        output = GeminiProvider(api_key=api_key, model=model_id).generate(prompt)
         except ImportError as exc:
             print(f"prgen: {exc}", file=sys.stderr)
             return 1
