@@ -3,8 +3,6 @@ from dataclasses import dataclass
 
 @dataclass
 class OllamaProvider:
-    """Local Ollama chat; ``model`` must be set by the caller (CLI enforces ``--model``)."""
-
     model: str
 
     def generate(self, prompt: str) -> str:
