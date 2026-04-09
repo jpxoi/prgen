@@ -102,6 +102,7 @@ def run_interactive_config() -> int:
             "[bold]Interactive config[/bold]\n"
             f"[dim]prgen v{package_version()} · {AUTHOR}[/dim]\n\n"
             "[dim]• API keys: hidden; empty = leave unchanged.\n"
+            "• [bold]OLLAMA_HOST[/bold]: optional; shown when set (not secret).\n"
             "• Any field: type [bold]-[/bold] to remove the saved value.\n"
             "• Defaults: Enter accepts the suggested default.\n"
             "• Omit saving implicit defaults (auto / default) unless you change them.[/dim]",
@@ -135,6 +136,30 @@ def run_interactive_config() -> int:
         elif line:
             updates[key] = line
 
+    console.print("\n[bold]Ollama[/bold]\n")
+    cur_ollama_host = (data.get("OLLAMA_HOST") or "").strip()
+    hint_oh = " [dim](saved)[/dim]" if cur_ollama_host else ""
+    console.print(
+        "[dim]OLLAMA_HOST is the HTTP URL for `ollama serve` (e.g. "
+        "http://127.0.0.1:11434). Empty = leave unchanged.[/dim]"
+    )
+    try:
+        raw_oh = Prompt.ask(
+            f"OLLAMA_HOST{hint_oh}",
+            console=console,
+            default=cur_ollama_host,
+        )
+    except (EOFError, KeyboardInterrupt):
+        console.print("\n[yellow]Aborted.[/yellow]")
+        return 1
+    raw_oh = (raw_oh or "").strip()
+    if raw_oh == "-":
+        if cur_ollama_host:
+            unsets.append("OLLAMA_HOST")
+    elif raw_oh != cur_ollama_host:
+        if raw_oh:
+            updates["OLLAMA_HOST"] = raw_oh
+
     console.print("\n[bold]CLI defaults[/bold]\n")
 
     cur_base = (data.get("base") or "").strip()
@@ -157,55 +182,60 @@ def run_interactive_config() -> int:
     if cur_p not in ("auto", "openai", "gemini", "ollama"):
         cur_p = ""
     prompt_p = cur_p if cur_p else "auto"
-    while True:
-        try:
-            raw_p = Prompt.ask(
-                "Provider [auto|openai|gemini|ollama]",
-                default=prompt_p,
-            ).strip()
-        except (EOFError, KeyboardInterrupt):
-            console.print("\n[yellow]Aborted.[/yellow]")
-            return 1
-        if raw_p == "-":
-            if cur_p:
-                unsets.append("provider")
-            break
-        if raw_p in ("auto", "openai", "gemini", "ollama"):
-            if raw_p == cur_p:
-                pass
-            elif not cur_p and raw_p == "auto":
-                pass
-            else:
-                updates["provider"] = raw_p
-            break
-        console.print("[red]Invalid: use auto, openai, gemini, ollama, or -[/red]")
+    provider_choices = ["auto", "openai", "gemini", "ollama"]
+    if cur_p:
+        provider_choices = [*provider_choices, "-"]
+    console.print(
+        "[dim]Provider: auto picks from API keys; ollama is local and needs "
+        "`--model` when you run prgen.[/dim]"
+    )
+    try:
+        raw_p = Prompt.ask(
+            "Provider",
+            console=console,
+            choices=provider_choices,
+            default=prompt_p,
+        )
+    except (EOFError, KeyboardInterrupt):
+        console.print("\n[yellow]Aborted.[/yellow]")
+        return 1
+    raw_p = raw_p.strip()
+    if raw_p == "-":
+        if cur_p:
+            unsets.append("provider")
+    elif raw_p == cur_p or (not cur_p and raw_p == "auto"):
+        pass
+    else:
+        updates["provider"] = raw_p
 
     cur_t = (data.get("tier") or "").strip()
     if cur_t not in ("default", "pro"):
         cur_t = ""
     prompt_t = cur_t if cur_t else "default"
-    while True:
-        try:
-            raw_t = Prompt.ask(
-                "Model tier [default|pro]",
-                default=prompt_t,
-            ).strip()
-        except (EOFError, KeyboardInterrupt):
-            console.print("\n[yellow]Aborted.[/yellow]")
-            return 1
-        if raw_t == "-":
-            if cur_t:
-                unsets.append("tier")
-            break
-        if raw_t in ("default", "pro"):
-            if raw_t == cur_t:
-                pass
-            elif not cur_t and raw_t == "default":
-                pass
-            else:
-                updates["tier"] = raw_t
-            break
-        console.print("[red]Invalid: use default, pro, or -[/red]")
+    tier_choices = ["default", "pro"]
+    if cur_t:
+        tier_choices = [*tier_choices, "-"]
+    console.print(
+        "[dim]Tier: preset model strength for OpenAI / Gemini (`--model` overrides).[/dim]"
+    )
+    try:
+        raw_t = Prompt.ask(
+            "Model tier",
+            console=console,
+            choices=tier_choices,
+            default=prompt_t,
+        )
+    except (EOFError, KeyboardInterrupt):
+        console.print("\n[yellow]Aborted.[/yellow]")
+        return 1
+    raw_t = raw_t.strip()
+    if raw_t == "-":
+        if cur_t:
+            unsets.append("tier")
+    elif raw_t == cur_t or (not cur_t and raw_t == "default"):
+        pass
+    else:
+        updates["tier"] = raw_t
 
     if not unsets and not updates:
         console.print("\n[dim]No changes.[/dim]")

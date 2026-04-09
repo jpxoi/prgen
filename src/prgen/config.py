@@ -17,12 +17,22 @@ SECRET_KEYS = frozenset(
     }
 )
 
+# Non-secret env merged via load_prgen_env (Ollama HTTP client reads OLLAMA_HOST).
+ENV_KEYS = frozenset({"OLLAMA_HOST"})
+
 # Optional CLI defaults (same JSON file).
 SETTINGS_KEYS = frozenset({"base", "provider", "tier"})
 
-PERSISTED_KEYS = SECRET_KEYS | SETTINGS_KEYS
+PERSISTED_KEYS = SECRET_KEYS | ENV_KEYS | SETTINGS_KEYS
 
-PersistedConfigKey = Literal["OPENAI_API_KEY", "GOOGLE_API_KEY", "base", "provider", "tier"]
+PersistedConfigKey = Literal[
+    "OPENAI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OLLAMA_HOST",
+    "base",
+    "provider",
+    "tier",
+]
 assert frozenset(get_args(PersistedConfigKey)) == PERSISTED_KEYS
 
 CONFIG_FILENAME = "config.json"
@@ -85,6 +95,8 @@ def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = 
         t = data["tier"]
         if t not in ("default", "pro"):
             raise ValueError(f"config key 'tier' must be default or pro{loc}; got {t!r}")
+    if "OLLAMA_HOST" in data and not data["OLLAMA_HOST"].strip():
+        raise ValueError(f"config key 'OLLAMA_HOST' must be non-empty if set{loc}")
 
 
 def _read_raw_config() -> dict[str, str]:
@@ -110,9 +122,9 @@ def read_persisted_config() -> dict[str, str]:
 
 
 def load_prgen_env() -> None:
-    """Merge secret keys from config.json into os.environ (setdefault only)."""
+    """Merge secrets and env keys from config.json into os.environ (setdefault only)."""
     data = _read_raw_config()
-    for key in SECRET_KEYS:
+    for key in SECRET_KEYS | ENV_KEYS:
         if key in data:
             os.environ.setdefault(key, data[key])
 
@@ -120,6 +132,7 @@ def load_prgen_env() -> None:
 DISPLAY_KEY_ORDER: tuple[str, ...] = (
     "OPENAI_API_KEY",
     "GOOGLE_API_KEY",
+    "OLLAMA_HOST",
     "base",
     "provider",
     "tier",
@@ -138,6 +151,9 @@ def public_config_rows() -> list[tuple[str, str, bool]]:
         if is_secret:
             raw = data.get(key, "")
             disp = "set" if (isinstance(raw, str) and raw.strip()) else "unset"
+        elif key in ENV_KEYS:
+            raw = data.get(key, "")
+            disp = str(raw).strip() if (isinstance(raw, str) and raw.strip()) else "unset"
         else:
             raw = data.get(key)
             if raw is None or not str(raw).strip():
