@@ -23,6 +23,10 @@ from rich.text import Text
 from prgen.about import AUTHOR, REPO_URL, package_version
 
 
+class OllamaPullAbortedError(RuntimeError):
+    """Raised when the user cancels an Ollama model download."""
+
+
 def _stderr_console() -> Console:
     return Console(stderr=True, highlight=False)
 
@@ -42,11 +46,14 @@ def _ollama_pull_plain(model: str) -> None:
         flush=True,
     )
     last_status = ""
-    for prog in pull(model, stream=True):
-        st = getattr(prog, "status", None) or ""
-        if st and st != last_status:
-            last_status = st
-            print(f"prgen: ollama: {st}", file=sys.stderr, flush=True)
+    try:
+        for prog in pull(model, stream=True):
+            st = getattr(prog, "status", None) or ""
+            if st and st != last_status:
+                last_status = st
+                print(f"prgen: ollama: {st}", file=sys.stderr, flush=True)
+    except KeyboardInterrupt as exc:
+        raise OllamaPullAbortedError("model pull aborted by user") from exc
 
 
 def ollama_pull_with_ui(model: str) -> None:
@@ -75,44 +82,47 @@ def ollama_pull_with_ui(model: str) -> None:
     )
     console.print()
 
-    with Progress(
-        SpinnerColumn(spinner_name="dots2", style="cyan", speed=0.9),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(bar_width=40, complete_style="cyan", finished_style="green"),
-        DownloadColumn(binary_units=True),
-        TransferSpeedColumn(),
-        TimeElapsedColumn(),
-        console=console,
-        expand=True,
-        transient=False,
-    ) as progress:
-        task_id = progress.add_task("…", total=None)
-        for prog in pull(model, stream=True):
-            status = (getattr(prog, "status", None) or "").strip()
-            digest = getattr(prog, "digest", None)
-            completed = getattr(prog, "completed", None)
-            total = getattr(prog, "total", None)
+    try:
+        with Progress(
+            SpinnerColumn(spinner_name="dots2", style="cyan", speed=0.9),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(bar_width=40, complete_style="cyan", finished_style="green"),
+            DownloadColumn(binary_units=True),
+            TransferSpeedColumn(),
+            TimeElapsedColumn(),
+            console=console,
+            expand=True,
+            transient=False,
+        ) as progress:
+            task_id = progress.add_task("…", total=None)
+            for prog in pull(model, stream=True):
+                status = (getattr(prog, "status", None) or "").strip()
+                digest = getattr(prog, "digest", None)
+                completed = getattr(prog, "completed", None)
+                total = getattr(prog, "total", None)
 
-            if status:
-                line = status[:100] + ("…" if len(status) > 100 else "")
-            elif digest:
-                line = f"digest {digest[:16]}…" if len(digest) > 16 else f"digest {digest}"
-            else:
-                line = "…"
+                if status:
+                    line = status[:100] + ("…" if len(status) > 100 else "")
+                elif digest:
+                    line = f"digest {digest[:16]}…" if len(digest) > 16 else f"digest {digest}"
+                else:
+                    line = "…"
 
-            if total is not None and total > 0:
-                done = min(max(int(completed or 0), 0), total)
-                progress.update(
-                    task_id,
-                    total=total,
-                    completed=done,
-                    description=escape(line),
-                )
-            else:
-                progress.update(
-                    task_id,
-                    description=f"[cyan]{safe}[/cyan] — {escape(line)}",
-                )
+                if total is not None and total > 0:
+                    done = min(max(int(completed or 0), 0), total)
+                    progress.update(
+                        task_id,
+                        total=total,
+                        completed=done,
+                        description=escape(line),
+                    )
+                else:
+                    progress.update(
+                        task_id,
+                        description=f"[cyan]{safe}[/cyan] — {escape(line)}",
+                    )
+    except KeyboardInterrupt as exc:
+        raise OllamaPullAbortedError("model pull aborted by user") from exc
 
     console.print("[green]Done[/green] [dim]— model available locally.[/dim]\n")
 
