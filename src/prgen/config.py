@@ -77,9 +77,9 @@ def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = 
         raise ValueError(f"config key 'base' must be non-empty{loc}")
     if "provider" in data:
         p = data["provider"]
-        if p not in ("auto", "openai", "gemini"):
+        if p not in ("auto", "openai", "gemini", "ollama"):
             raise ValueError(
-                f"config key 'provider' must be auto, openai, or gemini{loc}; got {p!r}"
+                f"config key 'provider' must be auto, openai, gemini, or ollama{loc}; got {p!r}"
             )
     if "tier" in data:
         t = data["tier"]

@@ -154,13 +154,13 @@ def run_interactive_config() -> int:
             updates["base"] = raw_base
 
     cur_p = (data.get("provider") or "").strip()
-    if cur_p not in ("auto", "openai", "gemini"):
+    if cur_p not in ("auto", "openai", "gemini", "ollama"):
         cur_p = ""
     prompt_p = cur_p if cur_p else "auto"
     while True:
         try:
             raw_p = Prompt.ask(
-                "Provider [auto|openai|gemini]",
+                "Provider [auto|openai|gemini|ollama]",
                 default=prompt_p,
             ).strip()
         except (EOFError, KeyboardInterrupt):
@@ -170,7 +170,7 @@ def run_interactive_config() -> int:
             if cur_p:
                 unsets.append("provider")
             break
-        if raw_p in ("auto", "openai", "gemini"):
+        if raw_p in ("auto", "openai", "gemini", "ollama"):
             if raw_p == cur_p:
                 pass
             elif not cur_p and raw_p == "auto":
@@ -178,7 +178,7 @@ def run_interactive_config() -> int:
             else:
                 updates["provider"] = raw_p
             break
-        console.print("[red]Invalid: use auto, openai, gemini, or -[/red]")
+        console.print("[red]Invalid: use auto, openai, gemini, ollama, or -[/red]")
 
     cur_t = (data.get("tier") or "").strip()
     if cur_t not in ("default", "pro"):
@@ -242,6 +242,8 @@ def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
                 "Missing GOOGLE_API_KEY (--provider gemini).\n\n" + _api_key_setup_hint()
             )
         return "gemini", google_key
+    if provider == "ollama":
+        return "ollama", ""
 
     if google_key:
         return "gemini", google_key
@@ -284,7 +286,16 @@ def run_summarize(
         print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
-    if model is not None:
+    if provider == "ollama":
+        if model is None or not model.strip():
+            print(
+                "prgen: --provider ollama requires --model (for example llama3.1:8b). "
+                "Tier presets apply only to OpenAI and Gemini.",
+                file=sys.stderr,
+            )
+            return 1
+        model_id = model.strip()
+    elif model is not None:
         model_id = model
     else:
         model_id = model_for_tier(
@@ -323,10 +334,14 @@ def run_summarize(
                     from prgen.providers.openai_provider import OpenAIProvider
 
                     output = OpenAIProvider(api_key=api_key, model=model_id).generate(prompt)
-                else:
+                elif backend == "gemini":
                     from prgen.providers.gemini_provider import GeminiProvider
 
                     output = GeminiProvider(api_key=api_key, model=model_id).generate(prompt)
+                else:
+                    from prgen.providers.ollama_provider import OllamaProvider
+
+                    output = OllamaProvider(model=model_id).generate(prompt)
         except ImportError as exc:
             print(f"prgen: {exc}", file=sys.stderr)
             return 1
@@ -409,7 +424,7 @@ def _root(
         ProviderChoice,
         typer.Option(
             "--provider",
-            help="auto picks Gemini when both API keys exist in config.",
+            help="auto picks Gemini when both API keys exist; ollama is local and needs --model.",
         ),
     ] = "auto",
     tier: Annotated[
@@ -424,7 +439,7 @@ def _root(
         typer.Option(
             "--model",
             metavar="ID",
-            help="Overrides --tier preset.",
+            help="Overrides --tier preset. Required when --provider ollama.",
         ),
     ] = None,
     context: Annotated[
