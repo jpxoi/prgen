@@ -2,6 +2,8 @@
 
 Generate a pull request title and description from `git diff` and commit history.
 
+![prgen CLI help](images/help.png)
+
 **Author:** Jean Paul Fernandez · [github.com/jpxoi/prgen](https://github.com/jpxoi/prgen)
 
 Licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only): you may share and modify this program under those terms; see the license file for full conditions.
