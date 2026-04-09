@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-Backend = Literal["openai", "gemini"]
+Backend = Literal["openai", "gemini", "ollama"]
 
 
 def _trim(msg: str, max_len: int = 220) -> str:
@@ -18,7 +18,24 @@ def format_provider_error(exc: BaseException, *, backend: Backend) -> str:
     """Map SDK exceptions to a short stderr-safe line (no traceback)."""
     if backend == "openai":
         return _openai_user_message(exc)
-    return _gemini_user_message(exc)
+    if backend == "gemini":
+        return _gemini_user_message(exc)
+    return _ollama_user_message(exc)
+
+
+def _ollama_user_message(exc: BaseException) -> str:
+    try:
+        from ollama import RequestError, ResponseError
+    except ImportError:
+        return f"Ollama: {_trim(str(exc))}"
+
+    if isinstance(exc, RequestError):
+        return f"Ollama: request failed — is `ollama serve` running? {_trim(exc.error)}"
+    if isinstance(exc, ResponseError):
+        if exc.status_code == 404:
+            return "Ollama: model not found — pull it with `ollama pull <name>` or fix --model."
+        return f"Ollama: {_trim(str(exc))}"
+    return f"Ollama: {_trim(str(exc))}"
 
 
 def _openai_user_message(exc: BaseException) -> str:
