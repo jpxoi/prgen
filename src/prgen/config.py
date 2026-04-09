@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import Literal, cast, get_args
+from urllib.parse import urlparse
 
 from prgen.defaults import ModelTier, ProviderChoice
 
@@ -80,6 +81,25 @@ def _normalize_raw_dict(raw: dict) -> dict[str, str]:
     return out
 
 
+def _validate_ollama_host(value: str, *, path_hint: Path | None = None) -> None:
+    loc = f" in {path_hint}" if path_hint else ""
+    host = value.strip()
+    if not host:
+        raise ValueError(f"config key 'OLLAMA_HOST' must be non-empty if set{loc}")
+
+    parsed = urlparse(host)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"config key 'OLLAMA_HOST' must use http or https{loc}; got {host!r}")
+    if not parsed.hostname:
+        raise ValueError(f"config key 'OLLAMA_HOST' must include a host{loc}; got {host!r}")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(
+            f"config key 'OLLAMA_HOST' has an invalid port{loc}; got {host!r}"
+        ) from exc
+
+
 def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = None) -> None:
     """Raise ValueError if base/provider/tier are present but invalid."""
     loc = f" in {path_hint}" if path_hint else ""
@@ -95,8 +115,8 @@ def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = 
         t = data["tier"]
         if t not in ("default", "pro"):
             raise ValueError(f"config key 'tier' must be default or pro{loc}; got {t!r}")
-    if "OLLAMA_HOST" in data and not data["OLLAMA_HOST"].strip():
-        raise ValueError(f"config key 'OLLAMA_HOST' must be non-empty if set{loc}")
+    if "OLLAMA_HOST" in data:
+        _validate_ollama_host(data["OLLAMA_HOST"], path_hint=path_hint)
 
 
 def _read_raw_config() -> dict[str, str]:
