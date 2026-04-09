@@ -260,6 +260,7 @@ def run_summarize(
     tier: ModelTier,
     model: str | None,
     context: str,
+    ollama_pull_if_missing: bool,
 ) -> int:
     try:
         ensure_git_available()
@@ -341,7 +342,10 @@ def run_summarize(
                 else:
                     from prgen.providers.ollama_provider import OllamaProvider
 
-                    output = OllamaProvider(model=model_id).generate(prompt)
+                    output = OllamaProvider(
+                        model=model_id,
+                        pull_if_missing=ollama_pull_if_missing,
+                    ).generate(prompt)
         except ImportError as exc:
             print(f"prgen: {exc}", file=sys.stderr)
             return 1
@@ -450,6 +454,13 @@ def _root(
             help="Extra text merged into the prompt.",
         ),
     ] = "none",
+    ollama_pull: Annotated[
+        bool,
+        typer.Option(
+            "--pull",
+            help="With --provider ollama, download the model if missing locally.",
+        ),
+    ] = False,
 ) -> None:
     if ctx.invoked_subcommand is not None:
         return
@@ -468,6 +479,7 @@ def _root(
             tier=tier,
             model=model,
             context=context,
+            ollama_pull_if_missing=ollama_pull,
         )
     )
 
