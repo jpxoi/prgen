@@ -2,7 +2,7 @@
 
 Generate a pull request title and description from `git diff` and commit history.
 
-![prgen CLI help](images/help.png)
+![prgen CLI help](https://raw.githubusercontent.com/jpxoi/prgen/refs/heads/main/images/help.png)
 
 **Author:** Jean Paul Fernandez · [github.com/jpxoi/prgen](https://github.com/jpxoi/prgen)
 
