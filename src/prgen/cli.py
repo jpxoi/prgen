@@ -37,6 +37,7 @@ from prgen.git_utils import (
     git_repo_root,
     verify_base_ref,
 )
+from prgen.http_debug import HttpDebugLog, print_http_debug
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.ui import loading, print_pr_summary
 
@@ -291,6 +292,7 @@ def run_summarize(
     model: str | None,
     context: str,
     ollama_pull_if_missing: bool,
+    verbose: bool,
 ) -> int:
     try:
         ensure_git_available()
@@ -359,6 +361,10 @@ def run_summarize(
             additional_context=context,
         )
 
+        debug = HttpDebugLog() if verbose else None
+        if verbose:
+            print(f"prgen: provider={backend} model={model_id}", file=sys.stderr)
+
         try:
             if backend == "ollama":
                 from prgen.providers.ollama_provider import OllamaProvider
@@ -372,7 +378,11 @@ def run_summarize(
                     if backend == "openai":
                         from prgen.providers.openai_provider import OpenAIProvider
 
-                        output = OpenAIProvider(api_key=api_key, model=model_id).generate(prompt)
+                        output = OpenAIProvider(
+                            api_key=api_key,
+                            model=model_id,
+                            debug=debug,
+                        ).generate(prompt)
                     else:
                         from prgen.providers.gemini_provider import GeminiProvider
 
@@ -382,10 +392,17 @@ def run_summarize(
             return 1
         except Exception as exc:
             print(
-                f"prgen: {format_provider_error(exc, backend=cast(Backend, backend))}",
+                "prgen: "
+                + format_provider_error(exc, backend=cast(Backend, backend), verbose=verbose),
                 file=sys.stderr,
             )
+            if debug is not None:
+                debug.add_exception(exc)
+                print_http_debug(debug)
             return 1
+
+        if debug is not None:
+            print_http_debug(debug)
 
         summary = extract_tag(output, "summary")
         body = extract_tag(output, "body")
@@ -492,6 +509,14 @@ def _root(
             help="With --provider ollama, download the model if missing locally.",
         ),
     ] = False,
+    verbose: Annotated[
+        bool,
+        typer.Option(
+            "--verbose",
+            "-v",
+            help="Print API response headers (rate limits, request id) to stderr.",
+        ),
+    ] = False,
 ) -> None:
     if ctx.invoked_subcommand is not None:
         return
@@ -511,6 +536,7 @@ def _root(
             model=model,
             context=context,
             ollama_pull_if_missing=ollama_pull,
+            verbose=verbose,
         )
     )
 
