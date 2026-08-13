@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-# Response headers we surface first (OpenAI rate-limit + request id).
+# Response headers we surface first (rate-limit + request id).
 _PRIORITY_HEADERS = (
     "retry-after",
     "x-request-id",
+    "x-goog-request-id",
     "openai-processing-ms",
     "x-ratelimit-limit-requests",
     "x-ratelimit-remaining-requests",
@@ -20,6 +22,9 @@ _PRIORITY_HEADERS = (
     "x-ratelimit-limit-project-tokens",
     "x-ratelimit-remaining-project-tokens",
     "x-ratelimit-reset-project-tokens",
+    "x-ratelimit-limit",
+    "x-ratelimit-remaining",
+    "x-ratelimit-reset",
 )
 
 _REDACT_HEADERS = frozenset(
@@ -34,6 +39,30 @@ _REDACT_HEADERS = frozenset(
     }
 )
 
+_REDACT_QUERY = frozenset({"key", "api_key", "access_token", "token"})
+
+# Transport / CORS noise; keep rate-limit, request id, org, timing, cf-ray.
+_SKIP_HEADERS = frozenset(
+    {
+        "access-control-allow-origin",
+        "access-control-expose-headers",
+        "alt-svc",
+        "cf-cache-status",
+        "connection",
+        "content-encoding",
+        "content-length",
+        "content-type",
+        "server",
+        "set-cookie",
+        "strict-transport-security",
+        "transfer-encoding",
+        "vary",
+        "x-content-type-options",
+        "x-frame-options",
+        "x-xss-protection",
+    }
+)
+
 
 @dataclass(frozen=True)
 class HttpExchange:
@@ -43,11 +72,17 @@ class HttpExchange:
     headers: tuple[tuple[str, str], ...]
 
 
+@dataclass
 class HttpDebugLog:
     """Accumulate HTTP exchanges (including SDK retries) and print them later."""
 
-    def __init__(self) -> None:
-        self.exchanges: list[HttpExchange] = []
+    exchanges: list[HttpExchange] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def add_note(self, line: str) -> None:
+        text = line.strip()
+        if text:
+            self.notes.append(text)
 
     def add_httpx_response(self, response: object) -> None:
         """httpx event-hook callback: record one response (headers only)."""
@@ -64,6 +99,17 @@ class HttpDebugLog:
         if response is None:
             return
         self.add_httpx_response(response)
+
+
+def format_usage_line(pairs: list[tuple[str, object]]) -> str | None:
+    parts: list[str] = []
+    for key, value in pairs:
+        if value is None or value == "":
+            continue
+        parts.append(f"{key}={value}")
+    if not parts:
+        return None
+    return "usage " + " ".join(parts)
 
 
 def response_header(exc: BaseException, name: str) -> str | None:
@@ -97,6 +143,8 @@ def response_header(exc: BaseException, name: str) -> str | None:
 
 
 def print_http_debug(log: HttpDebugLog) -> None:
+    for note in log.notes:
+        print(f"prgen: {note}", file=sys.stderr)
     if not log.exchanges:
         return
     for exchange in log.exchanges:
@@ -109,6 +157,23 @@ def print_http_debug(log: HttpDebugLog) -> None:
             print(f"  {name}: {value}", file=sys.stderr)
 
 
+def sanitize_url(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    pairs: list[tuple[str, str]] = []
+    changed = False
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key.lower() in _REDACT_QUERY:
+            pairs.append((key, "REDACTED"))
+            changed = True
+        else:
+            pairs.append((key, value))
+    if not changed:
+        return url
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(pairs), parts.fragment))
+
+
 def sanitize_headers(headers: Any) -> tuple[tuple[str, str], ...]:
     items: list[tuple[str, str]] = []
     try:
@@ -117,6 +182,8 @@ def sanitize_headers(headers: Any) -> tuple[tuple[str, str], ...]:
         return ()
     for key, value in pairs:
         name = str(key)
+        if name.lower() in _SKIP_HEADERS:
+            continue
         text = str(value)
         if name.lower() in _REDACT_HEADERS:
             text = "<redacted>"
@@ -147,7 +214,7 @@ def _exchange_from_response(response: object) -> HttpExchange | None:
         status_code = 0
     request = getattr(response, "request", None)
     method = str(getattr(request, "method", "") or "")
-    url = str(getattr(request, "url", None) or getattr(response, "url", "") or "")
+    url = sanitize_url(str(getattr(request, "url", None) or getattr(response, "url", "") or ""))
     return HttpExchange(
         method=method,
         url=url,

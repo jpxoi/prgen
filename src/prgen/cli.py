@@ -363,7 +363,13 @@ def run_summarize(
 
         debug = HttpDebugLog() if verbose else None
         if verbose:
+            commit_count = commits.count("<commit-message")
             print(f"prgen: provider={backend} model={model_id}", file=sys.stderr)
+            print(
+                f"prgen: git base={base} commits={commit_count} "
+                f"diff_chars={len(diff)} prompt_chars={len(prompt)}",
+                file=sys.stderr,
+            )
 
         try:
             if backend == "ollama":
@@ -372,6 +378,7 @@ def run_summarize(
                 output = OllamaProvider(
                     model=model_id,
                     pull_if_missing=ollama_pull_if_missing,
+                    debug=debug,
                 ).generate(prompt)
             else:
                 with loading(model=model_id):
@@ -386,7 +393,11 @@ def run_summarize(
                     else:
                         from prgen.providers.gemini_provider import GeminiProvider
 
-                        output = GeminiProvider(api_key=api_key, model=model_id).generate(prompt)
+                        output = GeminiProvider(
+                            api_key=api_key,
+                            model=model_id,
+                            debug=debug,
+                        ).generate(prompt)
         except ImportError as exc:
             print(f"prgen: {exc}", file=sys.stderr)
             return 1

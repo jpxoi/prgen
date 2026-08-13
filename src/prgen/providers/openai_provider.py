@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from prgen.defaults import OPENAI_MODELS
-from prgen.http_debug import HttpDebugLog
+from prgen.http_debug import HttpDebugLog, format_usage_line
 
 
 @dataclass
@@ -33,7 +33,28 @@ class OpenAIProvider:
                 input=prompt,
                 max_output_tokens=8192,
             )
+            if self.debug is not None:
+                _record_openai_usage(self.debug, response)
             return response.output_text.strip()
         finally:
             if http_client is not None:
                 http_client.close()
+
+
+def _record_openai_usage(debug: HttpDebugLog, response: object) -> None:
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return
+    input_details = getattr(usage, "input_tokens_details", None)
+    output_details = getattr(usage, "output_tokens_details", None)
+    line = format_usage_line(
+        [
+            ("input", getattr(usage, "input_tokens", None)),
+            ("output", getattr(usage, "output_tokens", None)),
+            ("total", getattr(usage, "total_tokens", None)),
+            ("cached", getattr(input_details, "cached_tokens", None)),
+            ("reasoning", getattr(output_details, "reasoning_tokens", None)),
+        ]
+    )
+    if line:
+        debug.add_note(line)

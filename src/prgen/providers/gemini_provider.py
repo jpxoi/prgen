@@ -1,12 +1,14 @@
 from dataclasses import dataclass
 
 from prgen.defaults import GEMINI_MODELS
+from prgen.http_debug import HttpDebugLog, format_usage_line
 
 
 @dataclass
 class GeminiProvider:
     api_key: str
     model: str = GEMINI_MODELS["default"]
+    debug: HttpDebugLog | None = None
 
     def generate(self, prompt: str) -> str:
         try:
@@ -17,7 +19,13 @@ class GeminiProvider:
                 "The Google GenAI SDK is not installed. Install with: pip install google-genai"
             ) from exc
 
-        client = genai.Client(api_key=self.api_key)
+        http_options = None
+        if self.debug is not None:
+            http_options = types.HttpOptions(
+                client_args={"event_hooks": {"response": [self.debug.add_httpx_response]}},
+            )
+
+        client = genai.Client(api_key=self.api_key, http_options=http_options)
         response = client.models.generate_content(
             model=self.model,
             contents=prompt,
@@ -25,4 +33,26 @@ class GeminiProvider:
                 max_output_tokens=8192,
             ),
         )
+        if self.debug is not None:
+            _record_gemini_usage(self.debug, response)
         return (response.text or "").strip()
+
+
+def _record_gemini_usage(debug: HttpDebugLog, response: object) -> None:
+    model_version = getattr(response, "model_version", None)
+    if model_version:
+        debug.add_note(f"model_version {model_version}")
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        return
+    line = format_usage_line(
+        [
+            ("prompt", getattr(usage, "prompt_token_count", None)),
+            ("candidates", getattr(usage, "candidates_token_count", None)),
+            ("thoughts", getattr(usage, "thoughts_token_count", None)),
+            ("cached", getattr(usage, "cached_content_token_count", None)),
+            ("total", getattr(usage, "total_token_count", None)),
+        ]
+    )
+    if line:
+        debug.add_note(line)

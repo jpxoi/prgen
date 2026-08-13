@@ -170,6 +170,7 @@ Built-in defaults:
 | `--model` | unset | Overrides tier selection; required for Ollama |
 | `--context` | `none` | Extra text merged into the prompt |
 | `--pull` | `false` | Only relevant for Ollama |
+| `--verbose`, `-v` | `false` | Print usage, git size, and API response headers to stderr |
 
 Config-file defaults apply only when you omit the matching flag:
 
@@ -220,12 +221,27 @@ Add extra context:
 prgen --context "Focus on customer-facing impact and rollout notes."
 ```
 
+Inspect API response headers (useful on rate-limit errors):
+
+```bash
+prgen --provider openai --verbose
+```
+
+With `--verbose`, prgen prints to stderr:
+
+- provider, model, git base, commit count, and prompt size
+- token usage (OpenAI / Gemini) or eval counts (Ollama)
+- HTTP status and useful response headers (rate limits, request id)
+
+Transport headers are omitted. Authorization values and API keys in URLs are redacted.
+
 ## Behavior Notes
 
 - prgen validates that `--base` resolves before generating anything
 - if there are no commits and no file changes vs the base ref, prgen exits with an error
 - when `--provider ollama --pull` is used, prgen can download the model automatically
 - when stderr is a TTY, loading states and Ollama downloads use Rich UI output
+- `--verbose` prints usage and API response headers after the call (or after an error), including rate-limit metadata when the provider sends it
 
 ## Development
 

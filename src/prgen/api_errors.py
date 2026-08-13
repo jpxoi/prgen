@@ -21,7 +21,7 @@ def format_provider_error(exc: BaseException, *, backend: Backend, verbose: bool
     if backend == "openai":
         return _openai_user_message(exc, verbose=verbose)
     if backend == "gemini":
-        return _gemini_user_message(exc)
+        return _gemini_user_message(exc, verbose=verbose)
     return _ollama_user_message(exc)
 
 
@@ -97,11 +97,12 @@ def _openai_user_message(exc: BaseException, *, verbose: bool = False) -> str:
     return f"OpenAI: {_trim(str(exc), detail_len)}"
 
 
-def _gemini_user_message(exc: BaseException) -> str:
+def _gemini_user_message(exc: BaseException, *, verbose: bool = False) -> str:
+    detail_len = 2000 if verbose else 220
     try:
         from google.genai import errors as genai_errors
     except ImportError:
-        return f"Gemini: {_trim(str(exc))}"
+        return f"Gemini: {_trim(str(exc), detail_len)}"
 
     if isinstance(exc, genai_errors.ClientError):
         code = getattr(exc, "code", None)
@@ -111,14 +112,19 @@ def _gemini_user_message(exc: BaseException) -> str:
             return "Gemini: model or resource not found — check --model / --tier."
         if code == 429:
             retry_after = response_header(exc, "retry-after")
-            if retry_after:
-                return f"Gemini: rate limited — retry after {retry_after}s."
-            return "Gemini: rate limited — wait and retry."
+            msg = (
+                f"Gemini: rate limited — retry after {retry_after}s."
+                if retry_after
+                else "Gemini: rate limited — wait and retry."
+            )
+            if verbose:
+                return f"{msg} {_trim(str(exc), detail_len)}"
+            return msg
         if code is not None and 400 <= int(code) < 500:
-            return f"Gemini: request failed (HTTP {code}). {_trim(str(exc))}"
+            return f"Gemini: request failed (HTTP {code}). {_trim(str(exc), detail_len)}"
     if isinstance(exc, genai_errors.ServerError):
         return "Gemini: server error — try again later."
     if isinstance(exc, genai_errors.APIError):
         code = getattr(exc, "code", "?")
-        return f"Gemini: API error (HTTP {code}) — {_trim(str(exc))}"
-    return f"Gemini: {_trim(str(exc))}"
+        return f"Gemini: API error (HTTP {code}) — {_trim(str(exc), detail_len)}"
+    return f"Gemini: {_trim(str(exc), detail_len)}"
