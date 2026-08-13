@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Annotated, cast
 
 import typer
-from click.core import ParameterSource
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
@@ -40,6 +39,15 @@ from prgen.git_utils import (
 from prgen.http_debug import HttpDebugLog, print_http_debug
 from prgen.prompting import build_prompt, load_prompt_template
 from prgen.ui import loading, print_pr_summary
+
+
+def _option_from_default(ctx: typer.Context, name: str) -> bool:
+    """True when the user did not pass the option (Click/Typer default).
+
+    Avoid importing ``click``: recent Typer vendors Click and may not install it.
+    """
+    source = ctx.get_parameter_source(name)
+    return source is None or getattr(source, "name", "") == "DEFAULT"
 
 
 def _version_callback(value: bool) -> None:
@@ -532,11 +540,11 @@ def _root(
     if ctx.invoked_subcommand is not None:
         return
     cfg_base, cfg_provider, cfg_tier = read_cli_defaults_from_config()
-    if ctx.get_parameter_source("base") == ParameterSource.DEFAULT and cfg_base is not None:
+    if _option_from_default(ctx, "base") and cfg_base is not None:
         base = cfg_base
-    if ctx.get_parameter_source("provider") == ParameterSource.DEFAULT and cfg_provider is not None:
+    if _option_from_default(ctx, "provider") and cfg_provider is not None:
         provider = cfg_provider
-    if ctx.get_parameter_source("tier") == ParameterSource.DEFAULT and cfg_tier is not None:
+    if _option_from_default(ctx, "tier") and cfg_tier is not None:
         tier = cfg_tier
     raise typer.Exit(
         run_summarize(
