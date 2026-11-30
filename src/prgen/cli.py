@@ -10,12 +10,12 @@ import typer
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt
+from rich.prompt import Confirm, Prompt
 from rich.table import Table
 from rich.text import Text
 
 from prgen.about import AUTHOR, REPO_URL, package_version
-from prgen.api_errors import Backend, format_provider_error
+from prgen.api_errors import format_provider_error
 from prgen.config import (
     PersistedConfigKey,
     load_prgen_env,
@@ -26,13 +26,41 @@ from prgen.config import (
     unset_user_key,
     user_config_path,
 )
-from prgen.defaults import ModelTier, ProviderChoice, model_for_tier
+from prgen.defaults import (
+    BACKENDS,
+    DEFAULT_EFFORT,
+    DEFAULT_LANG,
+    DEFAULT_MODELS,
+    EFFORT_CHOICES,
+    LANG_CHOICES,
+    MODEL_CONFIG_KEYS,
+    PROVIDER_CHOICES,
+    Backend,
+    Effort,
+    Lang,
+    ProviderChoice,
+    default_models_help,
+    gemini_supports_effort,
+    openai_supports_effort,
+)
+from prgen.gh_utils import (
+    GhError,
+    PrOptions,
+    PrTarget,
+    create_pr,
+    find_open_pr,
+    prepare_pr,
+    push_branch,
+    update_pr,
+)
 from prgen.git_utils import (
     GitNotFoundError,
     GitRefError,
     ensure_git_available,
+    find_pr_template,
     get_commits,
     get_diff,
+    get_omitted_files,
     git_repo_root,
     verify_base_ref,
 )
@@ -61,7 +89,8 @@ def _version_callback(value: bool) -> None:
 def _api_key_setup_hint() -> str:
     return (
         "Run: prgen config\n"
-        "Keys live in ~/.config/prgen/config.json (prgen config set …, or edit that file)."
+        "Keys live in ~/.config/prgen/config.json (prgen config set …, or edit that file).\n"
+        "Or install and log in to the `claude` or `codex` CLI to use your subscription."
     )
 
 
@@ -188,15 +217,15 @@ def run_interactive_config() -> int:
             updates["base"] = raw_base
 
     cur_p = (data.get("provider") or "").strip()
-    if cur_p not in ("auto", "openai", "gemini", "ollama"):
+    if cur_p not in PROVIDER_CHOICES:
         cur_p = ""
     prompt_p = cur_p if cur_p else "auto"
-    provider_choices = ["auto", "openai", "gemini", "ollama"]
+    provider_choices = list(PROVIDER_CHOICES)
     if cur_p:
         provider_choices = [*provider_choices, "-"]
     console.print(
-        "[dim]Provider: auto picks from API keys; ollama is local and needs "
-        "`--model` when you run prgen.[/dim]"
+        "[dim]Provider: auto picks from API keys, then the claude / codex CLIs; "
+        "ollama is local and needs `--model`; claude / codex use your CLI login.[/dim]"
     )
     try:
         raw_p = Prompt.ask(
@@ -217,34 +246,82 @@ def run_interactive_config() -> int:
     else:
         updates["provider"] = raw_p
 
-    cur_t = (data.get("tier") or "").strip()
-    if cur_t not in ("default", "pro"):
-        cur_t = ""
-    prompt_t = cur_t if cur_t else "default"
-    tier_choices = ["default", "pro"]
-    if cur_t:
-        tier_choices = [*tier_choices, "-"]
+    cur_e = (data.get("effort") or "").strip()
+    if cur_e not in EFFORT_CHOICES:
+        cur_e = ""
+    effort_choices = list(EFFORT_CHOICES)
+    if cur_e:
+        effort_choices = [*effort_choices, "-"]
     console.print(
-        "[dim]Tier: preset model strength for OpenAI / Gemini (`--model` overrides).[/dim]"
+        "[dim]Reasoning effort: sent only to models that support it "
+        f"(default {DEFAULT_EFFORT}).[/dim]"
     )
     try:
-        raw_t = Prompt.ask(
-            "Model tier",
+        raw_e = Prompt.ask(
+            "Reasoning effort",
             console=console,
-            choices=tier_choices,
-            default=prompt_t,
-        )
+            choices=effort_choices,
+            default=cur_e or DEFAULT_EFFORT,
+        ).strip()
     except (EOFError, KeyboardInterrupt):
         console.print("\n[yellow]Aborted.[/yellow]")
         return 1
-    raw_t = raw_t.strip()
-    if raw_t == "-":
-        if cur_t:
-            unsets.append("tier")
-    elif raw_t == cur_t or (not cur_t and raw_t == "default"):
-        pass
+    if raw_e == "-":
+        if cur_e:
+            unsets.append("effort")
+    elif raw_e != cur_e and not (not cur_e and raw_e == DEFAULT_EFFORT):
+        updates["effort"] = raw_e
+
+    cur_l = (data.get("lang") or "").strip()
+    if cur_l not in LANG_CHOICES:
+        cur_l = ""
+    lang_choices = list(LANG_CHOICES)
+    if cur_l:
+        lang_choices = [*lang_choices, "-"]
+    console.print("[dim]Language of the PR title and description.[/dim]")
+    try:
+        raw_l = Prompt.ask(
+            "Language",
+            console=console,
+            choices=lang_choices,
+            default=cur_l or DEFAULT_LANG,
+        ).strip()
+    except (EOFError, KeyboardInterrupt):
+        console.print("\n[yellow]Aborted.[/yellow]")
+        return 1
+    if raw_l == "-":
+        if cur_l:
+            unsets.append("lang")
+    elif raw_l != cur_l and not (not cur_l and raw_l == DEFAULT_LANG):
+        updates["lang"] = raw_l
+
+    chosen = updates.get("provider", "" if "provider" in unsets else cur_p)
+    if chosen in BACKENDS:
+        backend = cast(Backend, chosen)
+        key = MODEL_CONFIG_KEYS[backend]
+        cur_m = (data.get(key) or "").strip()
+        builtin = DEFAULT_MODELS[backend]
+        if builtin:
+            console.print(f"[dim]Model for {backend}: empty = built-in default ({builtin}).[/dim]")
+        elif backend == "codex":
+            console.print("[dim]Model for codex: empty = model from ~/.codex/config.toml.[/dim]")
+        else:
+            console.print("[dim]Model for ollama: required (e.g. llama3.1:8b).[/dim]")
+        try:
+            raw_m = Prompt.ask(f"Model ({key})", console=console, default=cur_m).strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n[yellow]Aborted.[/yellow]")
+            return 1
+        if raw_m == "-":
+            if cur_m:
+                unsets.append(key)
+        elif raw_m and raw_m != cur_m:
+            updates[key] = raw_m
     else:
-        updates["tier"] = raw_t
+        console.print(
+            "[dim]Per-provider models: prgen config set <provider>_model <id> "
+            "(e.g. claude_model sonnet).[/dim]"
+        )
 
     if not unsets and not updates:
         console.print("\n[dim]No changes.[/dim]")
@@ -264,7 +341,7 @@ def run_interactive_config() -> int:
     return 0
 
 
-def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
+def resolve_credentials(provider: ProviderChoice) -> tuple[Backend, str]:
     """Return (backend, api_key). Raises ValueError if misconfigured."""
     openai_key = os.getenv("OPENAI_API_KEY")
     google_key = os.getenv("GOOGLE_API_KEY")
@@ -283,12 +360,100 @@ def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
         return "gemini", google_key
     if provider == "ollama":
         return "ollama", ""
+    if provider in ("claude", "codex"):
+        from prgen.providers.cli_agent_provider import cli_available
+
+        if not cli_available(provider):
+            raise ValueError(
+                f"`{provider}` CLI not found on PATH (--provider {provider}). "
+                "Install it and log in first."
+            )
+        return cast(Backend, provider), ""
 
     if google_key:
         return "gemini", google_key
     if openai_key:
         return "openai", openai_key
-    raise ValueError("No API keys configured.\n\n" + _api_key_setup_hint())
+
+    from prgen.providers.cli_agent_provider import cli_available
+
+    for cli in ("claude", "codex"):
+        if cli_available(cli):
+            return cast(Backend, cli), ""
+    raise ValueError(
+        "No API keys configured and no `claude` / `codex` CLI found.\n\n" + _api_key_setup_hint()
+    )
+
+
+def _effort_label(backend: str, model_id: str | None, effort: Effort) -> str:
+    """Effort actually sent, or n/a when the backend/model has no such setting."""
+    if backend in ("claude", "codex"):
+        return effort
+    if backend == "openai" and model_id and openai_supports_effort(model_id):
+        return effort
+    if backend == "gemini" and model_id and gemini_supports_effort(model_id):
+        return effort
+    return "n/a"
+
+
+def _open_pr(target: PrTarget, title: str, body: str, opts: PrOptions, *, cwd: Path | None) -> int:
+    """Confirm, push if asked, then create or update the PR with gh."""
+    console = Console(stderr=True, highlight=False)
+    existing = target.existing
+    if existing is not None:
+        question = (
+            f"Update PR #{existing.number} ({existing.title}) with this title and description?"
+        )
+        if opts.draft:
+            console.print("[dim]--draft is ignored: the PR already exists.[/dim]")
+    else:
+        kind = "draft PR" if opts.draft else "PR"
+        where = "in the browser" if opts.web else "on GitHub"
+        question = f"Open {kind} {target.head} → {target.base} {where}?"
+    if target.needs_push:
+        question = f"Push {target.head} to {target.remote} first. {question}"
+
+    if not opts.yes:
+        try:
+            ok = Confirm.ask(question, console=console, default=True)
+        except (EOFError, KeyboardInterrupt):
+            ok = False
+        if not ok:
+            console.print("[yellow]No PR changes made.[/yellow]")
+            return 0
+
+    try:
+        if target.needs_push:
+            push_branch(target, cwd=cwd)
+            if existing is None:
+                # A PR may have appeared since the checks (e.g. opened from another run).
+                existing = find_open_pr(target.head, cwd)
+                if existing is not None and not opts.yes:
+                    try:
+                        ok = Confirm.ask(
+                            f"PR #{existing.number} already exists for {target.head}. "
+                            "Update its title and description instead?",
+                            console=console,
+                            default=True,
+                        )
+                    except (EOFError, KeyboardInterrupt):
+                        ok = False
+                    if not ok:
+                        console.print(f"[yellow]No PR changes made.[/yellow] {existing.url}")
+                        return 0
+        if existing is not None:
+            url = update_pr(existing, title, body, opts, cwd=cwd)
+            console.print(f"[green]Updated PR #{existing.number}[/green]")
+        else:
+            url = create_pr(target, title, body, opts, cwd=cwd)
+            if not opts.web:
+                console.print("[green]Created PR[/green]")
+    except GhError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        return 1
+    if url:
+        print(url)
+    return 0
 
 
 def run_summarize(
@@ -296,11 +461,14 @@ def run_summarize(
     repo: Path | None,
     base: str,
     provider: ProviderChoice,
-    tier: ModelTier,
+    effort: Effort,
+    lang: Lang,
     model: str | None,
+    config_models: dict[Backend, str],
     context: str,
     ollama_pull_if_missing: bool,
     verbose: bool,
+    pr: PrOptions | None = None,
 ) -> int:
     try:
         ensure_git_available()
@@ -327,22 +495,14 @@ def run_summarize(
         print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
-    if provider == "ollama":
-        if model is None or not model.strip():
-            print(
-                "prgen: --provider ollama requires --model (for example llama3.1:8b). "
-                "Tier presets apply only to OpenAI and Gemini.",
-                file=sys.stderr,
-            )
-            return 1
-        model_id = model.strip()
-    elif model is not None:
-        model_id = model
-    else:
-        model_id = model_for_tier(
-            "openai" if backend == "openai" else "gemini",
-            tier,
+    model_id = (model or "").strip() or config_models.get(backend) or DEFAULT_MODELS[backend] or ""
+    if backend == "ollama" and not model_id:
+        print(
+            "prgen: --provider ollama needs a model: pass --model (for example llama3.1:8b) "
+            "or run `prgen config set ollama_model <name>`.",
+            file=sys.stderr,
         )
+        return 1
 
     try:
         try:
@@ -353,13 +513,29 @@ def run_summarize(
 
         diff = get_diff(base, cwd=git_cwd)
         commits = get_commits(base, cwd=git_cwd)
+        omitted = get_omitted_files(base, cwd=git_cwd)
+        pr_template = find_pr_template(cwd=git_cwd)
 
-        if not diff and not commits:
+        if not diff and not commits and not omitted:
             print(
                 f"No commits or file changes vs {base}. Adjust --base or make changes.",
                 file=sys.stderr,
             )
             return 1
+
+        pr_target: PrTarget | None = None
+        if pr is not None:
+            if not pr.yes and not sys.stdin.isatty():
+                print(
+                    "prgen: --pr asks for confirmation; run it in a terminal or pass --yes.",
+                    file=sys.stderr,
+                )
+                return 1
+            try:
+                pr_target = prepare_pr(base, pr, cwd=git_cwd)
+            except GhError as exc:
+                print(f"prgen: {exc}", file=sys.stderr)
+                return 1
 
         template = load_prompt_template()
         prompt = build_prompt(
@@ -367,20 +543,42 @@ def run_summarize(
             diff=diff,
             commits=commits,
             additional_context=context,
+            omitted_files=omitted,
+            pr_template=pr_template,
+            lang=lang,
         )
 
         debug = HttpDebugLog() if verbose else None
         if verbose:
             commit_count = commits.count("<commit-message")
-            print(f"prgen: provider={backend} model={model_id}", file=sys.stderr)
+            print(
+                f"prgen: provider={backend} model={model_id or 'default'} "
+                f"effort={_effort_label(backend, model_id, effort)} lang={lang}",
+                file=sys.stderr,
+            )
             print(
                 f"prgen: git base={base} commits={commit_count} "
                 f"diff_chars={len(diff)} prompt_chars={len(prompt)}",
                 file=sys.stderr,
             )
+            if omitted:
+                print(f"prgen: lockfiles left out of diff: {', '.join(omitted)}", file=sys.stderr)
+            if pr_template is not None:
+                print(f"prgen: using PR template {pr_template[0]}", file=sys.stderr)
 
         try:
-            if backend == "ollama":
+            if backend in ("claude", "codex"):
+                from prgen.providers.cli_agent_provider import (
+                    ClaudeCliProvider,
+                    CodexCliProvider,
+                )
+
+                cli_cls = ClaudeCliProvider if backend == "claude" else CodexCliProvider
+                with loading(model=model_id or f"{backend} (default model)"):
+                    output = cli_cls(model=model_id or None, effort=effort, debug=debug).generate(
+                        prompt
+                    )
+            elif backend == "ollama":
                 from prgen.providers.ollama_provider import OllamaProvider
 
                 output = OllamaProvider(
@@ -396,6 +594,7 @@ def run_summarize(
                         output = OpenAIProvider(
                             api_key=api_key,
                             model=model_id,
+                            effort=effort,
                             debug=debug,
                         ).generate(prompt)
                     else:
@@ -404,6 +603,7 @@ def run_summarize(
                         output = GeminiProvider(
                             api_key=api_key,
                             model=model_id,
+                            effort=effort,
                             debug=debug,
                         ).generate(prompt)
         except ImportError as exc:
@@ -411,8 +611,7 @@ def run_summarize(
             return 1
         except Exception as exc:
             print(
-                "prgen: "
-                + format_provider_error(exc, backend=cast(Backend, backend), verbose=verbose),
+                "prgen: " + format_provider_error(exc, backend=backend, verbose=verbose),
                 file=sys.stderr,
             )
             if debug is not None:
@@ -433,6 +632,15 @@ def run_summarize(
             output,
         )
 
+        if pr is not None and pr_target is not None:
+            if not (summary and body):
+                print(
+                    "prgen: the model output has no <summary>/<body> tags; not opening a PR.",
+                    file=sys.stderr,
+                )
+                return 1
+            return _open_pr(pr_target, summary, body, pr, cwd=git_cwd)
+
         return 0
 
     except Exception as exc:
@@ -446,7 +654,8 @@ app = typer.Typer(
     name="prgen",
     help=(
         "PR title and body from git diff and commits vs --base. "
-        "Optional defaults for --base, --provider, and --tier: ~/.config/prgen/config.json."
+        "Optional defaults (base, provider, effort, lang, context, <provider>_model): "
+        "~/.config/prgen/config.json."
     ),
     invoke_without_command=True,
     no_args_is_help=False,
@@ -495,22 +704,25 @@ def _root(
         ProviderChoice,
         typer.Option(
             "--provider",
-            help="auto picks Gemini when both API keys exist; ollama is local and needs --model.",
+            help=(
+                "auto: Gemini, then OpenAI (API keys), then the claude / codex CLIs. "
+                "claude / codex use your CLI login (subscription). ollama needs a model."
+            ),
         ),
     ] = "auto",
-    tier: Annotated[
-        ModelTier,
+    effort: Annotated[
+        Effort,
         typer.Option(
-            "--tier",
-            help="Cheaper/faster vs stronger models.",
+            "--effort",
+            help="Reasoning effort; sent only to models that support it.",
         ),
-    ] = "default",
+    ] = DEFAULT_EFFORT,
     model: Annotated[
         str | None,
         typer.Option(
             "--model",
             metavar="ID",
-            help="Overrides --tier preset. Required when --provider ollama.",
+            help=(f"Overrides <provider>_model in config. Defaults: {default_models_help()}."),
         ),
     ] = None,
     context: Annotated[
@@ -518,9 +730,16 @@ def _root(
         typer.Option(
             "--context",
             metavar="TEXT",
-            help="Extra text merged into the prompt.",
+            help="Extra context for the model (motivation, focus, tone). Config: context.",
         ),
-    ] = "none",
+    ] = "",
+    lang: Annotated[
+        Lang,
+        typer.Option(
+            "--lang",
+            help="Language of the PR title and description.",
+        ),
+    ] = DEFAULT_LANG,
     ollama_pull: Annotated[
         bool,
         typer.Option(
@@ -533,29 +752,126 @@ def _root(
         typer.Option(
             "--verbose",
             "-v",
-            help="Print API response headers (rate limits, request id) to stderr.",
+            help=(
+                "Print provider, model, effort, token usage, and HTTP headers "
+                "(API providers only) to stderr."
+            ),
+        ),
+    ] = False,
+    pr: Annotated[
+        bool,
+        typer.Option(
+            "--pr",
+            help="Create the GitHub PR with gh (or update the open one for this branch).",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
+    push: Annotated[
+        bool,
+        typer.Option(
+            "--push",
+            help="With --pr, push the branch if it isn't on the remote or has new commits.",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
+    draft: Annotated[
+        bool,
+        typer.Option(
+            "--draft",
+            help="With --pr, open the PR as a draft.",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
+    reviewer: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--reviewer",
+            metavar="LOGIN",
+            help="With --pr, request a review (repeatable or comma-separated).",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = None,
+    assignee: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--assignee",
+            metavar="LOGIN",
+            help="With --pr, assign someone; `me` assigns you (repeatable).",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = None,
+    web: Annotated[
+        bool,
+        typer.Option(
+            "--web",
+            help="With --pr, open GitHub's PR form in the browser, prefilled.",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            "-y",
+            help="With --pr, skip the confirmation prompt.",
+            rich_help_panel="Pull request (gh)",
         ),
     ] = False,
 ) -> None:
     if ctx.invoked_subcommand is not None:
         return
-    cfg_base, cfg_provider, cfg_tier = read_cli_defaults_from_config()
-    if _option_from_default(ctx, "base") and cfg_base is not None:
-        base = cfg_base
-    if _option_from_default(ctx, "provider") and cfg_provider is not None:
-        provider = cfg_provider
-    if _option_from_default(ctx, "tier") and cfg_tier is not None:
-        tier = cfg_tier
+    pr_only = {
+        "--push": push,
+        "--draft": draft,
+        "--reviewer": bool(reviewer),
+        "--assignee": bool(assignee),
+        "--web": web,
+        "--yes": yes,
+    }
+    used = [flag for flag, on in pr_only.items() if on]
+    if used and not pr:
+        print(f"prgen: {', '.join(used)} only work together with --pr.", file=sys.stderr)
+        raise typer.Exit(1)
+    pr_options = (
+        PrOptions(
+            push=push,
+            draft=draft,
+            web=web,
+            yes=yes,
+            reviewers=reviewer or [],
+            assignees=assignee or [],
+        )
+        if pr
+        else None
+    )
+    try:
+        cfg = read_cli_defaults_from_config()
+    except ValueError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+    if _option_from_default(ctx, "base") and cfg.base is not None:
+        base = cfg.base
+    if _option_from_default(ctx, "provider") and cfg.provider is not None:
+        provider = cfg.provider
+    if _option_from_default(ctx, "effort") and cfg.effort is not None:
+        effort = cfg.effort
+    if _option_from_default(ctx, "lang") and cfg.lang is not None:
+        lang = cfg.lang
+    if _option_from_default(ctx, "context") and cfg.context is not None:
+        context = cfg.context
     raise typer.Exit(
         run_summarize(
             repo=repo,
             base=base,
             provider=provider,
-            tier=tier,
+            effort=effort,
+            lang=lang,
             model=model,
+            config_models=cfg.models,
             context=context,
             ollama_pull_if_missing=ollama_pull,
             verbose=verbose,
+            pr=pr_options,
         )
     )
 

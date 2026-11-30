@@ -4,11 +4,21 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast, get_args
 from urllib.parse import urlparse
 
-from prgen.defaults import ModelTier, ProviderChoice
+from prgen.defaults import (
+    EFFORT_CHOICES,
+    LANG_CHOICES,
+    MODEL_CONFIG_KEYS,
+    PROVIDER_CHOICES,
+    Backend,
+    Effort,
+    Lang,
+    ProviderChoice,
+)
 
 # Secrets merged into os.environ via load_prgen_env (setdefault only).
 SECRET_KEYS = frozenset(
@@ -22,7 +32,9 @@ SECRET_KEYS = frozenset(
 ENV_KEYS = frozenset({"OLLAMA_HOST"})
 
 # Optional CLI defaults (same JSON file).
-SETTINGS_KEYS = frozenset({"base", "provider", "tier"})
+MODEL_KEYS = frozenset(MODEL_CONFIG_KEYS.values())
+SETTINGS_KEYS = frozenset({"base", "provider", "effort", "lang", "context"}) | MODEL_KEYS
+# Unknown keys (e.g. "tier" from prgen < 0.5) are ignored when read and dropped on the next write.
 
 PERSISTED_KEYS = SECRET_KEYS | ENV_KEYS | SETTINGS_KEYS
 
@@ -32,7 +44,14 @@ PersistedConfigKey = Literal[
     "OLLAMA_HOST",
     "base",
     "provider",
-    "tier",
+    "effort",
+    "lang",
+    "context",
+    "openai_model",
+    "gemini_model",
+    "ollama_model",
+    "claude_model",
+    "codex_model",
 ]
 assert frozenset(get_args(PersistedConfigKey)) == PERSISTED_KEYS
 
@@ -101,20 +120,32 @@ def _validate_ollama_host(value: str, *, path_hint: Path | None = None) -> None:
 
 
 def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = None) -> None:
-    """Raise ValueError if base/provider/tier are present but invalid."""
+    """Raise ValueError if base/provider/effort/model keys are present but invalid."""
     loc = f" in {path_hint}" if path_hint else ""
     if "base" in data and not data["base"].strip():
         raise ValueError(f"config key 'base' must be non-empty{loc}")
     if "provider" in data:
         p = data["provider"]
-        if p not in ("auto", "openai", "gemini", "ollama"):
+        if p not in PROVIDER_CHOICES:
             raise ValueError(
-                f"config key 'provider' must be auto, openai, gemini, or ollama{loc}; got {p!r}"
+                f"config key 'provider' must be one of {', '.join(PROVIDER_CHOICES)}{loc}; "
+                f"got {p!r}"
             )
-    if "tier" in data:
-        t = data["tier"]
-        if t not in ("default", "pro"):
-            raise ValueError(f"config key 'tier' must be default or pro{loc}; got {t!r}")
+    if "effort" in data:
+        e = data["effort"]
+        if e not in EFFORT_CHOICES:
+            raise ValueError(
+                f"config key 'effort' must be one of {', '.join(EFFORT_CHOICES)}{loc}; got {e!r}"
+            )
+    if "lang" in data:
+        lang = data["lang"]
+        if lang not in LANG_CHOICES:
+            raise ValueError(
+                f"config key 'lang' must be one of {', '.join(LANG_CHOICES)}{loc}; got {lang!r}"
+            )
+    for key in MODEL_KEYS:
+        if key in data and not data[key].strip():
+            raise ValueError(f"config key {key!r} must be non-empty if set{loc}")
     if "OLLAMA_HOST" in data:
         _validate_ollama_host(data["OLLAMA_HOST"], path_hint=path_hint)
 
@@ -155,7 +186,14 @@ DISPLAY_KEY_ORDER: tuple[str, ...] = (
     "OLLAMA_HOST",
     "base",
     "provider",
-    "tier",
+    "effort",
+    "lang",
+    "context",
+    "openai_model",
+    "gemini_model",
+    "ollama_model",
+    "claude_model",
+    "codex_model",
 )
 
 
@@ -167,6 +205,8 @@ def public_config_rows() -> list[tuple[str, str, bool]]:
     data = _read_raw_config()
     rows: list[tuple[str, str, bool]] = []
     for key in DISPLAY_KEY_ORDER:
+        if key in MODEL_KEYS and not (data.get(key) or "").strip():
+            continue  # five per-provider model keys: list only the ones that are set
         is_secret = key in SECRET_KEYS
         if is_secret:
             raw = data.get(key, "")
@@ -184,21 +224,35 @@ def public_config_rows() -> list[tuple[str, str, bool]]:
     return rows
 
 
-def read_cli_defaults_from_config() -> tuple[str | None, ProviderChoice | None, ModelTier | None]:
-    """Optional base, provider, tier from config.json (CLI uses when flags are omitted)."""
-    data = _read_raw_config()
+@dataclass
+class CliDefaults:
+    """Optional CLI defaults from config.json (used when the matching flag is omitted)."""
+
     base: str | None = None
-    if "base" in data:
-        b = data["base"].strip()
-        if b:
-            base = b
     provider: ProviderChoice | None = None
+    effort: Effort | None = None
+    lang: Lang | None = None
+    context: str | None = None
+    models: dict[Backend, str] = field(default_factory=dict)
+
+
+def read_cli_defaults_from_config() -> CliDefaults:
+    data = _read_raw_config()
+    out = CliDefaults()
+    if (data.get("base") or "").strip():
+        out.base = data["base"].strip()
     if "provider" in data:
-        provider = cast(ProviderChoice, data["provider"])
-    tier: ModelTier | None = None
-    if "tier" in data:
-        tier = cast(ModelTier, data["tier"])
-    return base, provider, tier
+        out.provider = cast(ProviderChoice, data["provider"])
+    if "effort" in data:
+        out.effort = cast(Effort, data["effort"])
+    if "lang" in data:
+        out.lang = cast(Lang, data["lang"])
+    if (data.get("context") or "").strip():
+        out.context = data["context"].strip()
+    for backend, key in MODEL_CONFIG_KEYS.items():
+        if (data.get(key) or "").strip():
+            out.models[backend] = data[key].strip()
+    return out
 
 
 def set_user_key(key: str, value: str) -> Path:

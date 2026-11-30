@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
+from prgen.defaults import Backend
 from prgen.http_debug import response_header
-
-Backend = Literal["openai", "gemini", "ollama"]
 
 
 def _trim(msg: str, max_len: int = 220) -> str:
@@ -22,6 +19,9 @@ def format_provider_error(exc: BaseException, *, backend: Backend, verbose: bool
         return _openai_user_message(exc, verbose=verbose)
     if backend == "gemini":
         return _gemini_user_message(exc, verbose=verbose)
+    if backend in ("claude", "codex"):
+        label = "Claude Code" if backend == "claude" else "Codex"
+        return f"{label} CLI: {_trim(str(exc), 2000 if verbose else 400)}"
     return _ollama_user_message(exc)
 
 
@@ -71,7 +71,7 @@ def _openai_user_message(exc: BaseException, *, verbose: bool = False) -> str:
     if isinstance(exc, (openai.APIConnectionError, openai.APITimeoutError)):
         return "OpenAI: network error — check your connection and try again."
     if isinstance(exc, openai.NotFoundError):
-        return "OpenAI: model not found — check --model / --tier."
+        return "OpenAI: model not found — check --model / <provider>_model."
     if isinstance(exc, openai.BadRequestError):
         return f"OpenAI: bad request — {_trim(exc.message, detail_len)}"
     if isinstance(exc, openai.APIStatusError):
@@ -109,7 +109,7 @@ def _gemini_user_message(exc: BaseException, *, verbose: bool = False) -> str:
         if code in (401, 403):
             return "Gemini: API key invalid or access denied — check GOOGLE_API_KEY."
         if code == 404:
-            return "Gemini: model or resource not found — check --model / --tier."
+            return "Gemini: model or resource not found — check --model / <provider>_model."
         if code == 429:
             retry_after = response_header(exc, "retry-after")
             msg = (
