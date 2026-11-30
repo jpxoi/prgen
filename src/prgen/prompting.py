@@ -1,3 +1,4 @@
+import re
 from importlib.resources import files
 
 
@@ -29,6 +30,19 @@ def _omitted_files_section(omitted_files: list[str] | None) -> str:
     return _OMITTED_FILES_SECTION.format(files=", ".join(omitted_files))
 
 
+_PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")
+
+
+def _tidy_template(template: str) -> str:
+    """Clean up prgen's own prompt text: trailing spaces and runs of blank lines.
+
+    Only the template is tidied. Line breaks are kept, since the bullets and the example
+    output structure rely on them.
+    """
+    lines = [line.rstrip() for line in template.strip().splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
+
+
 def build_prompt(
     template: str,
     diff: str,
@@ -36,11 +50,21 @@ def build_prompt(
     additional_context: str,
     omitted_files: list[str] | None = None,
 ) -> str:
-    prompt = (
-        template.replace("{{DIFF}}", diff or "No diff provided.")
-        .replace("{{COMMITS}}", commits or "No commits provided.")
-        .replace("{{OMITTED_FILES_SECTION}}", _omitted_files_section(omitted_files))
-        .replace("{{ADDITIONAL_CONTEXT}}", additional_context or "none")
-    )
+    """Fill the template. Diff, commits and context are inserted verbatim (no reflowing):
+    the model needs the diff's line structure to tell added (+) from removed (-) lines.
 
-    return " ".join(prompt.split())
+    Placeholders are replaced in a single pass, so `{{...}}` text inside the diff itself
+    (e.g. a change to this template) is never substituted.
+    """
+    values = {
+        "DIFF": diff.strip("\n") or "No diff provided.",
+        "COMMITS": commits.strip("\n") or "No commits provided.",
+        "OMITTED_FILES_SECTION": _omitted_files_section(omitted_files).strip("\n"),
+        "ADDITIONAL_CONTEXT": additional_context.strip() or "none",
+    }
+    # Drop the lines of empty placeholders before tidying, so they leave no gap, and
+    # without touching the inserted diff/commit text afterwards.
+    for name, value in values.items():
+        if not value:
+            template = re.sub(rf"(?m)^[ \t]*\{{\{{{name}\}}\}}[ \t]*\n?", "", template)
+    return _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), _tidy_template(template))
