@@ -223,12 +223,12 @@ Built-in defaults:
 | --- | --- | --- |
 | `--repo`, `-C` | current directory | Uses the current git repo unless you point elsewhere |
 | `--base` | `origin/main` | The ref must resolve locally |
-| `--provider` | `auto` | Prefers Gemini over OpenAI when both keys exist |
+| `--provider` | `auto` | Gemini, then OpenAI (API keys), then the `claude` / `codex` CLIs |
 | `--effort` | `low` | Sent only to models that support reasoning effort |
-| `--model` | provider default | Overrides `<provider>_model`; required for Ollama if `ollama_model` is unset |
+| `--model` | provider default | `gpt-6-luna` / `gemini-4-hydrogen` / `haiku` / Codex config; required for Ollama if `ollama_model` is unset |
 | `--context` | `none` | Extra text merged into the prompt |
 | `--pull` | `false` | Only relevant for Ollama |
-| `--verbose`, `-v` | `false` | Print usage, git size, and API response headers to stderr |
+| `--verbose`, `-v` | `false` | Print provider, model, effort, token usage, and HTTP headers to stderr |
 
 Config-file defaults apply only when you omit the matching flag:
 
@@ -274,17 +274,18 @@ Add extra context:
 prgen --context "Focus on customer-facing impact and rollout notes."
 ```
 
-Inspect API response headers (useful on rate-limit errors):
+See what prgen actually sent and used (useful on rate-limit errors):
 
 ```bash
-prgen --provider openai --verbose
+prgen --verbose
 ```
 
 With `--verbose`, prgen prints to stderr:
 
-- provider, model, git base, commit count, and prompt size
-- token usage (OpenAI / Gemini / Claude) or eval counts (Ollama)
-- HTTP status and useful response headers (rate limits, request id)
+- provider, model, effort sent (or `n/a`), git base, commit count, and prompt size
+- token usage (OpenAI / Gemini / Claude) or eval counts (Ollama); Codex prints none
+- HTTP status and useful response headers (rate limits, request id) for OpenAI, Gemini,
+  and Ollama; the `claude` and `codex` CLIs make their own requests, so no headers are shown
 
 Transport headers are omitted. Authorization values and API keys in URLs are redacted.
 
@@ -294,7 +295,7 @@ Transport headers are omitted. Authorization values and API keys in URLs are red
 - if there are no commits and no file changes vs the base ref, prgen exits with an error
 - when `--provider ollama --pull` is used, prgen can download the model automatically
 - when stderr is a TTY, loading states and Ollama downloads use Rich UI output
-- `--verbose` prints usage and API response headers after the call (or after an error), including rate-limit metadata when the provider sends it
+- `--verbose` prints usage and, for API providers, response headers after the call (or after an error), including rate-limit metadata when the provider sends it
 
 ## Development
 
