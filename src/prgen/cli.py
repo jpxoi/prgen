@@ -26,7 +26,13 @@ from prgen.config import (
     unset_user_key,
     user_config_path,
 )
-from prgen.defaults import ModelTier, ProviderChoice, model_for_tier
+from prgen.defaults import (
+    CLAUDE_CLI_MODELS,
+    PROVIDER_CHOICES,
+    ModelTier,
+    ProviderChoice,
+    model_for_tier,
+)
 from prgen.git_utils import (
     GitNotFoundError,
     GitRefError,
@@ -61,7 +67,8 @@ def _version_callback(value: bool) -> None:
 def _api_key_setup_hint() -> str:
     return (
         "Run: prgen config\n"
-        "Keys live in ~/.config/prgen/config.json (prgen config set …, or edit that file)."
+        "Keys live in ~/.config/prgen/config.json (prgen config set …, or edit that file).\n"
+        "Or install and log in to the `claude` or `codex` CLI to use your subscription."
     )
 
 
@@ -188,15 +195,15 @@ def run_interactive_config() -> int:
             updates["base"] = raw_base
 
     cur_p = (data.get("provider") or "").strip()
-    if cur_p not in ("auto", "openai", "gemini", "ollama"):
+    if cur_p not in PROVIDER_CHOICES:
         cur_p = ""
     prompt_p = cur_p if cur_p else "auto"
-    provider_choices = ["auto", "openai", "gemini", "ollama"]
+    provider_choices = list(PROVIDER_CHOICES)
     if cur_p:
         provider_choices = [*provider_choices, "-"]
     console.print(
-        "[dim]Provider: auto picks from API keys; ollama is local and needs "
-        "`--model` when you run prgen.[/dim]"
+        "[dim]Provider: auto picks from API keys, then the claude / codex CLIs; "
+        "ollama is local and needs `--model`; claude / codex use your CLI login.[/dim]"
     )
     try:
         raw_p = Prompt.ask(
@@ -225,7 +232,7 @@ def run_interactive_config() -> int:
     if cur_t:
         tier_choices = [*tier_choices, "-"]
     console.print(
-        "[dim]Tier: preset model strength for OpenAI / Gemini (`--model` overrides).[/dim]"
+        "[dim]Tier: preset model strength for OpenAI / Gemini / Claude (`--model` overrides).[/dim]"
     )
     try:
         raw_t = Prompt.ask(
@@ -283,12 +290,29 @@ def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
         return "gemini", google_key
     if provider == "ollama":
         return "ollama", ""
+    if provider in ("claude", "codex"):
+        from prgen.providers.cli_agent_provider import cli_available
+
+        if not cli_available(provider):
+            raise ValueError(
+                f"`{provider}` CLI not found on PATH (--provider {provider}). "
+                "Install it and log in first."
+            )
+        return provider, ""
 
     if google_key:
         return "gemini", google_key
     if openai_key:
         return "openai", openai_key
-    raise ValueError("No API keys configured.\n\n" + _api_key_setup_hint())
+
+    from prgen.providers.cli_agent_provider import cli_available
+
+    for cli in ("claude", "codex"):
+        if cli_available(cli):
+            return cli, ""
+    raise ValueError(
+        "No API keys configured and no `claude` / `codex` CLI found.\n\n" + _api_key_setup_hint()
+    )
 
 
 def run_summarize(
@@ -338,6 +362,10 @@ def run_summarize(
         model_id = model.strip()
     elif model is not None:
         model_id = model
+    elif backend == "claude":
+        model_id = CLAUDE_CLI_MODELS[tier]
+    elif backend == "codex":
+        model_id = ""  # use the model configured in ~/.codex/config.toml
     else:
         model_id = model_for_tier(
             "openai" if backend == "openai" else "gemini",
@@ -372,7 +400,7 @@ def run_summarize(
         debug = HttpDebugLog() if verbose else None
         if verbose:
             commit_count = commits.count("<commit-message")
-            print(f"prgen: provider={backend} model={model_id}", file=sys.stderr)
+            print(f"prgen: provider={backend} model={model_id or 'default'}", file=sys.stderr)
             print(
                 f"prgen: git base={base} commits={commit_count} "
                 f"diff_chars={len(diff)} prompt_chars={len(prompt)}",
@@ -380,7 +408,16 @@ def run_summarize(
             )
 
         try:
-            if backend == "ollama":
+            if backend in ("claude", "codex"):
+                from prgen.providers.cli_agent_provider import (
+                    ClaudeCliProvider,
+                    CodexCliProvider,
+                )
+
+                cli_cls = ClaudeCliProvider if backend == "claude" else CodexCliProvider
+                with loading(model=model_id or f"{backend} (default model)"):
+                    output = cli_cls(model=model_id or None, debug=debug).generate(prompt)
+            elif backend == "ollama":
                 from prgen.providers.ollama_provider import OllamaProvider
 
                 output = OllamaProvider(
@@ -495,14 +532,17 @@ def _root(
         ProviderChoice,
         typer.Option(
             "--provider",
-            help="auto picks Gemini when both API keys exist; ollama is local and needs --model.",
+            help=(
+                "auto: Gemini, then OpenAI (API keys), then the claude / codex CLIs. "
+                "claude / codex use your CLI login (subscription). ollama needs --model."
+            ),
         ),
     ] = "auto",
     tier: Annotated[
         ModelTier,
         typer.Option(
             "--tier",
-            help="Cheaper/faster vs stronger models.",
+            help="Cheaper/faster vs stronger models (OpenAI, Gemini, Claude).",
         ),
     ] = "default",
     model: Annotated[

@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Literal
 
 ModelTier = Literal["default", "pro"]
-ProviderChoice = Literal["auto", "openai", "gemini", "ollama"]
+ProviderChoice = Literal["auto", "openai", "gemini", "ollama", "claude", "codex"]
+PROVIDER_CHOICES: tuple[str, ...] = ("auto", "openai", "gemini", "ollama", "claude", "codex")
 
 OPENAI_MODELS: dict[ModelTier, str] = {
     "default": "gpt-5-mini",
@@ -17,6 +18,13 @@ OPENAI_MODELS: dict[ModelTier, str] = {
 GEMINI_MODELS: dict[ModelTier, str] = {
     "default": "gemini-3-flash-preview",
     "pro": "gemini-3.1-pro-preview",
+}
+
+
+# Claude Code CLI model aliases (resolved by `claude --model`).
+CLAUDE_CLI_MODELS: dict[ModelTier, str] = {
+    "default": "sonnet",
+    "pro": "opus",
 }
 
 

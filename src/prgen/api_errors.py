@@ -6,7 +6,7 @@ from typing import Literal
 
 from prgen.http_debug import response_header
 
-Backend = Literal["openai", "gemini", "ollama"]
+Backend = Literal["openai", "gemini", "ollama", "claude", "codex"]
 
 
 def _trim(msg: str, max_len: int = 220) -> str:
@@ -22,6 +22,9 @@ def format_provider_error(exc: BaseException, *, backend: Backend, verbose: bool
         return _openai_user_message(exc, verbose=verbose)
     if backend == "gemini":
         return _gemini_user_message(exc, verbose=verbose)
+    if backend in ("claude", "codex"):
+        label = "Claude Code" if backend == "claude" else "Codex"
+        return f"{label} CLI: {_trim(str(exc), 2000 if verbose else 400)}"
     return _ollama_user_message(exc)
 
 

@@ -16,6 +16,8 @@ Licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
   - OpenAI API access
   - Google Gemini API access
   - A local or remote Ollama server
+  - The [Claude Code](https://claude.com/claude-code) CLI (`claude`), logged in
+  - The [Codex](https://github.com/openai/codex) CLI (`codex`), logged in
 
 ## Install
 
@@ -55,11 +57,13 @@ If the model does not return those tags, prgen prints the raw model output inste
 
 ## Providers
 
-`prgen` supports three backends:
+`prgen` supports five backends:
 
 - `openai`
 - `gemini`
 - `ollama`
+- `claude` (Claude Code CLI)
+- `codex` (Codex CLI)
 
 `--provider auto` is the default.
 
@@ -67,7 +71,23 @@ In `auto` mode:
 
 - Gemini is chosen when `GOOGLE_API_KEY` is available
 - otherwise OpenAI is chosen when `OPENAI_API_KEY` is available
-- if neither key is configured, prgen exits with an error
+- otherwise the `claude` CLI is used if it is on your `PATH`
+- otherwise the `codex` CLI is used if it is on your `PATH`
+- if none of these is available, prgen exits with an error
+
+### Claude Code and Codex CLIs
+
+`--provider claude` and `--provider codex` run the locally installed CLI in
+non-interactive mode, so the request is billed to whatever that CLI is logged in
+with (for example a Claude Pro/Max or ChatGPT subscription). prgen needs no API key.
+
+- `claude` runs `claude -p` with no tools and no saved session
+- `codex` runs `codex exec` in a read-only sandbox with an ephemeral session
+- both run in an empty temporary directory and receive the prompt on stdin
+- `claude` tiers: `default` → `sonnet`, `pro` → `opus`
+- `codex` ignores `--tier` and uses the model from `~/.codex/config.toml` unless you pass `--model`
+
+If `ANTHROPIC_API_KEY` is set in your environment, Claude Code uses it instead of your subscription.
 
 Ollama is always explicit:
 
@@ -95,6 +115,14 @@ Ollama:
 
 ```bash
 prgen --provider ollama --model llama3.1:8b
+```
+
+Claude Code or Codex (uses your CLI login):
+
+```bash
+prgen --provider claude
+prgen --provider claude --tier pro
+prgen --provider codex
 ```
 
 If the Ollama model is missing locally, let prgen pull it:
@@ -166,8 +194,8 @@ Built-in defaults:
 | `--repo`, `-C` | current directory | Uses the current git repo unless you point elsewhere |
 | `--base` | `origin/main` | The ref must resolve locally |
 | `--provider` | `auto` | Prefers Gemini over OpenAI when both keys exist |
-| `--tier` | `default` | Used only for OpenAI and Gemini |
-| `--model` | unset | Overrides tier selection; required for Ollama |
+| `--tier` | `default` | Used for OpenAI, Gemini, and Claude |
+| `--model` | unset | Overrides tier selection; required for Ollama; passed to `claude --model` / `codex -m` |
 | `--context` | `none` | Extra text merged into the prompt |
 | `--pull` | `false` | Only relevant for Ollama |
 | `--verbose`, `-v` | `false` | Print usage, git size, and API response headers to stderr |
@@ -186,6 +214,8 @@ Current model presets:
 - OpenAI `pro`: `gpt-5.4`
 - Gemini `default`: `gemini-3-flash-preview`
 - Gemini `pro`: `gemini-3.1-pro-preview`
+- Claude `default`: `sonnet`
+- Claude `pro`: `opus`
 
 ## Usage
 
@@ -230,7 +260,7 @@ prgen --provider openai --verbose
 With `--verbose`, prgen prints to stderr:
 
 - provider, model, git base, commit count, and prompt size
-- token usage (OpenAI / Gemini) or eval counts (Ollama)
+- token usage (OpenAI / Gemini / Claude) or eval counts (Ollama)
 - HTTP status and useful response headers (rate limits, request id)
 
 Transport headers are omitted. Authorization values and API keys in URLs are redacted.

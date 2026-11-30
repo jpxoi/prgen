@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal, cast, get_args
 from urllib.parse import urlparse
 
-from prgen.defaults import ModelTier, ProviderChoice
+from prgen.defaults import PROVIDER_CHOICES, ModelTier, ProviderChoice
 
 # Secrets merged into os.environ via load_prgen_env (setdefault only).
 SECRET_KEYS = frozenset(
@@ -107,9 +107,10 @@ def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = 
         raise ValueError(f"config key 'base' must be non-empty{loc}")
     if "provider" in data:
         p = data["provider"]
-        if p not in ("auto", "openai", "gemini", "ollama"):
+        if p not in PROVIDER_CHOICES:
             raise ValueError(
-                f"config key 'provider' must be auto, openai, gemini, or ollama{loc}; got {p!r}"
+                f"config key 'provider' must be one of {', '.join(PROVIDER_CHOICES)}{loc}; "
+                f"got {p!r}"
             )
     if "tier" in data:
         t = data["tier"]
