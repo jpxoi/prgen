@@ -68,6 +68,29 @@ Left out, at any depth in the repo: `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfi
 `bun.lockb`, `Cargo.lock`, `go.sum`, `Gemfile.lock`, `composer.lock`, `Podfile.lock`,
 `pubspec.lock`, `mix.lock`, `flake.lock`, `gradle.lockfile`.
 
+### Pull request templates
+
+If the repository has a default pull request template, prgen asks the model to follow
+it: same headings, order, and checklists, with each section filled from the changes and
+"N/A" where nothing applies. Checklist items are only checked when the changes clearly
+satisfy them.
+
+prgen looks where GitHub does, case-insensitive: `.github/`, the repo root, and `docs/`,
+for `pull_request_template.md` (or `.txt`). A `PULL_REQUEST_TEMPLATE/` folder is used only
+when it holds exactly one template, since GitHub has no default among several.
+`--verbose` shows which template was used.
+
+### Language
+
+`--lang en|es|fr` (default `en`, or `lang` in the config) sets the language of the title
+and description. Code identifiers, file names, commands, and the headings of a PR template
+are kept as written.
+
+```bash
+prgen --lang es
+prgen config set lang es
+```
+
 ## Providers
 
 `prgen` supports five backends:
@@ -200,14 +223,16 @@ Supported persisted keys:
 - `base`
 - `provider`
 - `effort`
+- `lang`
+- `context`
 - `openai_model`, `gemini_model`, `ollama_model`, `claude_model`, `codex_model`
 
 Notes:
 
 - `OPENAI_API_KEY` and `GOOGLE_API_KEY` are treated as secrets
 - `OLLAMA_HOST` is not secret and is merged into the environment if set
-- `base`, `provider`, `effort`, and the `<provider>_model` keys are optional CLI defaults
-- `context` is not persisted in config
+- `base`, `provider`, `effort`, `lang`, `context`, and the `<provider>_model` keys are
+  optional CLI defaults
 - the `tier` key from prgen 0.4 is ignored and dropped on the next write
 
 Examples:
@@ -220,6 +245,8 @@ prgen config set OLLAMA_HOST http://127.0.0.1:11434
 prgen config set base origin/main
 prgen config set provider ollama
 prgen config set effort medium
+prgen config set lang es
+prgen config set context "Formal tone, no emojis, at most 5 bullets."
 prgen config set claude_model sonnet
 prgen config set ollama_model llama3.1:8b
 prgen config unset OLLAMA_HOST
@@ -243,7 +270,8 @@ Built-in defaults:
 | `--provider` | `auto` | Gemini, then OpenAI (API keys), then the `claude` / `codex` CLIs |
 | `--effort` | `low` | Sent only to models that support reasoning effort |
 | `--model` | provider default | `gpt-6-luna` / `gemini-flash-latest` / `haiku` / Codex config; required for Ollama if `ollama_model` is unset |
-| `--context` | `none` | Extra text merged into the prompt |
+| `--context` | unset | Extra context for the model (motivation, focus, tone); sent only when set |
+| `--lang` | `en` | Language of the title and description: `en`, `es`, `fr` |
 | `--pull` | `false` | Only relevant for Ollama |
 | `--verbose`, `-v` | `false` | Print provider, model, effort, token usage, and HTTP headers to stderr |
 
@@ -252,6 +280,8 @@ Config-file defaults apply only when you omit the matching flag:
 - `base` → `--base`
 - `provider` → `--provider`
 - `effort` → `--effort`
+- `lang` → `--lang`
+- `context` → `--context`
 - `<provider>_model` → `--model`
 
 Explicit flags always win over the config file. Default models are listed in
@@ -290,6 +320,9 @@ Add extra context:
 ```bash
 prgen --context "Focus on customer-facing impact and rollout notes."
 ```
+
+The context is added to the prompt only when you pass it (or set `context` in the
+config). A `--context` flag replaces the saved one for that run.
 
 See what prgen actually sent and used (useful on rate-limit errors):
 
