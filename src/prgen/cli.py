@@ -36,6 +36,7 @@ from prgen.defaults import (
     Backend,
     Effort,
     ProviderChoice,
+    default_models_help,
     gemini_supports_effort,
     openai_supports_effort,
 )
@@ -666,10 +667,7 @@ def _root(
         typer.Option(
             "--model",
             metavar="ID",
-            help=(
-                "Overrides <provider>_model in config. Defaults: gpt-6-luna / "
-                "gemini-4-hydrogen / haiku / Codex config; required for ollama."
-            ),
+            help=(f"Overrides <provider>_model in config. Defaults: {default_models_help()}."),
         ),
     ] = None,
     context: Annotated[

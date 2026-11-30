@@ -21,11 +21,26 @@ DEFAULT_EFFORT: Effort = "low"
 #   codex  → use the model from ~/.codex/config.toml.
 DEFAULT_MODELS: dict[Backend, str | None] = {
     "openai": "gpt-6-luna",
-    "gemini": "gemini-4-hydrogen",
+    # Google's alias for its current default Flash model (2 weeks' notice before it moves).
+    "gemini": "gemini-flash-latest",
     "claude": "haiku",
     "codex": None,
     "ollama": None,
 }
+
+
+def default_models_help() -> str:
+    """e.g. 'openai: gpt-6-luna, gemini: …, codex: Codex config, ollama: required'."""
+    parts = []
+    for backend, model in DEFAULT_MODELS.items():
+        if model:
+            parts.append(f"{backend}: {model}")
+        elif backend == "codex":
+            parts.append("codex: Codex config")
+        else:
+            parts.append(f"{backend}: required")
+    return ", ".join(parts)
+
 
 # Config key holding a per-backend model override, e.g. "claude_model".
 MODEL_CONFIG_KEYS: dict[Backend, str] = {b: f"{b}_model" for b in BACKENDS}

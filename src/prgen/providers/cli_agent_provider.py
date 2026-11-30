@@ -136,6 +136,7 @@ class CodexCliProvider:
                 "read-only",
                 "--color",
                 "never",
+                "--json",
                 "-o",
                 str(out_file),
             ]
@@ -146,11 +147,58 @@ class CodexCliProvider:
             cmd.append("-")
 
             proc = _run(cmd, prompt, cwd=tmp, timeout=self.timeout)
+            events = _codex_events(proc.stdout)
             if proc.returncode != 0:
-                raise CliAgentError(_stderr_tail(proc))
+                raise CliAgentError(_codex_failure(events) or _stderr_tail(proc))
             text = out_file.read_text(encoding="utf-8") if out_file.is_file() else ""
 
+        if self.debug is not None:
+            _record_codex_usage(self.debug, events)
         text = text.strip()
         if not text:
             raise CliAgentError("Codex returned an empty response.")
         return text
+
+
+def _codex_events(stdout: str) -> list[dict]:
+    """Parse `codex exec --json` JSONL; ignore lines that aren't JSON objects."""
+    events: list[dict] = []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def _codex_failure(events: list[dict]) -> str | None:
+    """Message from the last turn.failed / error event, if any."""
+    for event in reversed(events):
+        if event.get("type") == "turn.failed":
+            message = (event.get("error") or {}).get("message")
+            if message:
+                return str(message)
+        if event.get("type") == "error" and event.get("message"):
+            return str(event["message"])
+    return None
+
+
+def _record_codex_usage(debug: HttpDebugLog, events: list[dict]) -> None:
+    usage = next(
+        (e.get("usage") for e in reversed(events) if e.get("type") == "turn.completed"),
+        None,
+    )
+    if not isinstance(usage, dict):
+        return
+    line = format_usage_line(
+        [
+            ("input", usage.get("input_tokens")),
+            ("cached", usage.get("cached_input_tokens")),
+            ("output", usage.get("output_tokens")),
+            ("reasoning", usage.get("reasoning_output_tokens")),
+        ]
+    )
+    if line:
+        debug.add_note(line)

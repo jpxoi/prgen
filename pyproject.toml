@@ -1,13 +1,13 @@
 [project]
 name = "prgen-cli"
 version = "0.4.1"
-description = "Generate PR titles and descriptions from git diff using LLMs"
+description = "Generate PR titles and descriptions from git diff using LLMs, and open the PR with gh"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 authors = [{ name = "Jean Paul Fernandez" }]
-keywords = ["cli", "git", "pull-request", "diff", "llm", "openai", "gemini", "ollama", "claude", "codex"]
+keywords = ["cli", "git", "pull-request", "diff", "llm", "openai", "gemini", "ollama", "claude", "codex", "github", "gh"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",

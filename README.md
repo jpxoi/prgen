@@ -106,12 +106,16 @@ persistently with `<provider>_model` in the config:
 | Provider | Default model | Config key |
 | --- | --- | --- |
 | `openai` | `gpt-6-luna` | `openai_model` |
-| `gemini` | `gemini-4-hydrogen` | `gemini_model` |
+| `gemini` | `gemini-flash-latest` | `gemini_model` |
 | `claude` | `haiku` | `claude_model` |
 | `codex` | from `~/.codex/config.toml` | `codex_model` |
 | `ollama` | none (required) | `ollama_model` |
 
 Model resolution: `--model` → `<provider>_model` → built-in default.
+
+Where a provider offers an alias that follows its current model, prgen uses it so the
+default doesn't go stale: `gemini-flash-latest` (Google moves it with two weeks' notice)
+and `haiku` (Claude Code). OpenAI has no such alias, so `gpt-6-luna` is pinned.
 
 `--effort low|medium|high` (default `low`, or `effort` in the config) sets one
 reasoning level for every provider. prgen sends it only when the model supports it
@@ -225,7 +229,7 @@ Built-in defaults:
 | `--base` | `origin/main` | The ref must resolve locally |
 | `--provider` | `auto` | Gemini, then OpenAI (API keys), then the `claude` / `codex` CLIs |
 | `--effort` | `low` | Sent only to models that support reasoning effort |
-| `--model` | provider default | `gpt-6-luna` / `gemini-4-hydrogen` / `haiku` / Codex config; required for Ollama if `ollama_model` is unset |
+| `--model` | provider default | `gpt-6-luna` / `gemini-flash-latest` / `haiku` / Codex config; required for Ollama if `ollama_model` is unset |
 | `--context` | `none` | Extra text merged into the prompt |
 | `--pull` | `false` | Only relevant for Ollama |
 | `--verbose`, `-v` | `false` | Print provider, model, effort, token usage, and HTTP headers to stderr |
@@ -283,7 +287,7 @@ prgen --verbose
 With `--verbose`, prgen prints to stderr:
 
 - provider, model, effort sent (or `n/a`), git base, commit count, and prompt size
-- token usage (OpenAI / Gemini / Claude) or eval counts (Ollama); Codex prints none
+- token usage (OpenAI / Gemini / Claude / Codex) or eval counts (Ollama)
 - HTTP status and useful response headers (rate limits, request id) for OpenAI, Gemini,
   and Ollama; the `claude` and `codex` CLIs make their own requests, so no headers are shown
 

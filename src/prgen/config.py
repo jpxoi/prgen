@@ -193,6 +193,8 @@ def public_config_rows() -> list[tuple[str, str, bool]]:
     data = _read_raw_config()
     rows: list[tuple[str, str, bool]] = []
     for key in DISPLAY_KEY_ORDER:
+        if key in MODEL_KEYS and not (data.get(key) or "").strip():
+            continue  # five per-provider model keys: list only the ones that are set
         is_secret = key in SECRET_KEYS
         if is_secret:
             raw = data.get(key, "")
