@@ -15,10 +15,12 @@ def build_prompt(
     diff: str,
     commits: str,
     additional_context: str,
+    omitted_files: list[str] | None = None,
 ) -> str:
     prompt = (
         template.replace("{{DIFF}}", diff or "No diff provided.")
         .replace("{{COMMITS}}", commits or "No commits provided.")
+        .replace("{{OMITTED_FILES}}", ", ".join(omitted_files or []) or "none")
         .replace("{{ADDITIONAL_CONTEXT}}", additional_context or "none")
     )
 

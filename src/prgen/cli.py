@@ -55,6 +55,7 @@ from prgen.git_utils import (
     ensure_git_available,
     get_commits,
     get_diff,
+    get_omitted_files,
     git_repo_root,
     verify_base_ref,
 )
@@ -467,8 +468,9 @@ def run_summarize(
 
         diff = get_diff(base, cwd=git_cwd)
         commits = get_commits(base, cwd=git_cwd)
+        omitted = get_omitted_files(base, cwd=git_cwd)
 
-        if not diff and not commits:
+        if not diff and not commits and not omitted:
             print(
                 f"No commits or file changes vs {base}. Adjust --base or make changes.",
                 file=sys.stderr,
@@ -495,6 +497,7 @@ def run_summarize(
             diff=diff,
             commits=commits,
             additional_context=context,
+            omitted_files=omitted,
         )
 
         debug = HttpDebugLog() if verbose else None
@@ -510,6 +513,8 @@ def run_summarize(
                 f"diff_chars={len(diff)} prompt_chars={len(prompt)}",
                 file=sys.stderr,
             )
+            if omitted:
+                print(f"prgen: lockfiles left out of diff: {', '.join(omitted)}", file=sys.stderr)
 
         try:
             if backend in ("claude", "codex"):

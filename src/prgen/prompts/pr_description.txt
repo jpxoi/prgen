@@ -4,6 +4,12 @@ You are an advanced AI programming assistant and are tasked with summarizing cod
 {{DIFF}}
 </~~diff~~>
 
+These files also changed, but their contents were left out of the diff because they are generated dependency lockfiles. Treat them only as a sign that dependencies were added, removed, or updated (the manifest changes in the diff show which), and don't describe their contents:
+
+<~~omitted-files~~>
+{{OMITTED_FILES}}
+</~~omitted-files~~>
+
 Then, review the list of commits to help understand the motivation behind the changes and any relevant background information:
 
 <~~data~~>

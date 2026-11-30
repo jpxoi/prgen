@@ -59,8 +59,64 @@ def git_repo_root(path: Path) -> Path:
     return Path(r.stdout.strip())
 
 
+# Generated dependency lockfiles: large, noisy, and the useful part (which dependency
+# moved to which version) already shows up in the manifest diff (pyproject.toml,
+# package.json, Cargo.toml, ...). They are left out of the diff and only listed by name.
+LOCKFILE_NAMES: tuple[str, ...] = (
+    "uv.lock",
+    "poetry.lock",
+    "pdm.lock",
+    "Pipfile.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "bun.lockb",
+    "Cargo.lock",
+    "go.sum",
+    "Gemfile.lock",
+    "composer.lock",
+    "Podfile.lock",
+    "pubspec.lock",
+    "mix.lock",
+    "flake.lock",
+    "gradle.lockfile",
+)
+
+# Anchored at the repo root (`top`) so it works from subdirectories; `**/` also matches
+# the root itself, so nested lockfiles (monorepos) are covered too.
+_LOCKFILE_PATHSPECS = [f":(top,glob)**/{name}" for name in LOCKFILE_NAMES]
+_LOCKFILE_EXCLUDES = [f":(top,glob,exclude)**/{name}" for name in LOCKFILE_NAMES]
+
+_STATUS_WORDS = {
+    "A": "added",
+    "M": "modified",
+    "D": "deleted",
+    "R": "renamed",
+    "C": "copied",
+    "T": "type changed",
+}
+
+
 def get_diff(base: str = "origin/main", *, cwd: Path | None = None) -> str:
-    return run_git_command(["diff", f"{base}...HEAD"], cwd=cwd)
+    """Diff vs base for the whole repo (`:/`), without lockfiles."""
+    return run_git_command(["diff", f"{base}...HEAD", "--", ":/", *_LOCKFILE_EXCLUDES], cwd=cwd)
+
+
+def get_omitted_files(base: str = "origin/main", *, cwd: Path | None = None) -> list[str]:
+    """Lockfiles changed vs base, as 'path (status)' lines, e.g. 'uv.lock (modified)'."""
+    out = run_git_command(
+        ["diff", "--name-status", f"{base}...HEAD", "--", *_LOCKFILE_PATHSPECS], cwd=cwd
+    )
+    files: list[str] = []
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2 or not parts[0]:
+            continue
+        word = _STATUS_WORDS.get(parts[0][0], "changed")
+        files.append(f"{parts[-1]} ({word})")
+    return files
 
 
 def get_commits(base: str = "origin/main", *, cwd: Path | None = None) -> str:
