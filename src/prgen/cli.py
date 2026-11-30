@@ -573,7 +573,7 @@ def _root(
             "--provider",
             help=(
                 "auto: Gemini, then OpenAI (API keys), then the claude / codex CLIs. "
-                "claude / codex use your CLI login (subscription). ollama needs --model."
+                "claude / codex use your CLI login (subscription). ollama needs a model."
             ),
         ),
     ] = "auto",
