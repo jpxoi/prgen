@@ -42,6 +42,8 @@ To create an effective pull request title and description, follow these steps:
 
 {{PR_TEMPLATE_SECTION}}
 
+{{LANGUAGE_SECTION}}
+
 Write your title inside <summary> tags and your description inside <body> tags and include no other text. Use only plain literal `<summary>` and `<body>` tags with no attributes or extra markup.
 
 Example output structure:

@@ -83,6 +83,28 @@ def _tidy_template(template: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
 
 
+# Added only for a non-English output language.
+_LANGUAGES = {
+    "es": ("Spanish", "Agrega, Corrige, Actualiza, Elimina"),
+    "fr": ("French", "Ajoute, Corrige, Met à jour, Supprime"),
+}
+
+_LANGUAGE_SECTION = """
+Write the title and description in {name}. Apply the tense rules above using {name} \
+verbs in the third-person singular present (e.g. {verbs}). Keep code identifiers, file \
+names, commands, and established technical terms as they are, and keep the headings of a \
+repository pull request template exactly as written. The <summary> and <body> tags stay \
+in English.
+"""
+
+
+def _language_section(lang: str) -> str:
+    if lang not in _LANGUAGES:
+        return ""
+    name, verbs = _LANGUAGES[lang]
+    return _LANGUAGE_SECTION.format(name=name, verbs=verbs)
+
+
 def build_prompt(
     template: str,
     diff: str,
@@ -90,6 +112,7 @@ def build_prompt(
     additional_context: str,
     omitted_files: list[str] | None = None,
     pr_template: tuple[str, str] | None = None,
+    lang: str = "en",
 ) -> str:
     """Fill the template. Diff, commits and context are inserted verbatim (no reflowing):
     the model needs the diff's line structure to tell added (+) from removed (-) lines.
@@ -103,6 +126,7 @@ def build_prompt(
         "OMITTED_FILES_SECTION": _omitted_files_section(omitted_files).strip("\n"),
         "ADDITIONAL_CONTEXT_SECTION": _additional_context_section(additional_context).strip("\n"),
         "PR_TEMPLATE_SECTION": _pr_template_section(pr_template).strip("\n"),
+        "LANGUAGE_SECTION": _language_section(lang).strip("\n"),
     }
     # Drop the lines of empty placeholders before tidying, so they leave no gap, and
     # without touching the inserted diff/commit text afterwards.

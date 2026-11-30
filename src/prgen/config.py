@@ -11,10 +11,12 @@ from urllib.parse import urlparse
 
 from prgen.defaults import (
     EFFORT_CHOICES,
+    LANG_CHOICES,
     MODEL_CONFIG_KEYS,
     PROVIDER_CHOICES,
     Backend,
     Effort,
+    Lang,
     ProviderChoice,
 )
 
@@ -31,7 +33,7 @@ ENV_KEYS = frozenset({"OLLAMA_HOST"})
 
 # Optional CLI defaults (same JSON file).
 MODEL_KEYS = frozenset(MODEL_CONFIG_KEYS.values())
-SETTINGS_KEYS = frozenset({"base", "provider", "effort"}) | MODEL_KEYS
+SETTINGS_KEYS = frozenset({"base", "provider", "effort", "lang", "context"}) | MODEL_KEYS
 # Unknown keys (e.g. "tier" from prgen < 0.5) are ignored when read and dropped on the next write.
 
 PERSISTED_KEYS = SECRET_KEYS | ENV_KEYS | SETTINGS_KEYS
@@ -43,6 +45,8 @@ PersistedConfigKey = Literal[
     "base",
     "provider",
     "effort",
+    "lang",
+    "context",
     "openai_model",
     "gemini_model",
     "ollama_model",
@@ -133,6 +137,12 @@ def validate_persisted_config(data: dict[str, str], *, path_hint: Path | None = 
             raise ValueError(
                 f"config key 'effort' must be one of {', '.join(EFFORT_CHOICES)}{loc}; got {e!r}"
             )
+    if "lang" in data:
+        lang = data["lang"]
+        if lang not in LANG_CHOICES:
+            raise ValueError(
+                f"config key 'lang' must be one of {', '.join(LANG_CHOICES)}{loc}; got {lang!r}"
+            )
     for key in MODEL_KEYS:
         if key in data and not data[key].strip():
             raise ValueError(f"config key {key!r} must be non-empty if set{loc}")
@@ -177,6 +187,8 @@ DISPLAY_KEY_ORDER: tuple[str, ...] = (
     "base",
     "provider",
     "effort",
+    "lang",
+    "context",
     "openai_model",
     "gemini_model",
     "ollama_model",
@@ -219,6 +231,8 @@ class CliDefaults:
     base: str | None = None
     provider: ProviderChoice | None = None
     effort: Effort | None = None
+    lang: Lang | None = None
+    context: str | None = None
     models: dict[Backend, str] = field(default_factory=dict)
 
 
@@ -231,6 +245,10 @@ def read_cli_defaults_from_config() -> CliDefaults:
         out.provider = cast(ProviderChoice, data["provider"])
     if "effort" in data:
         out.effort = cast(Effort, data["effort"])
+    if "lang" in data:
+        out.lang = cast(Lang, data["lang"])
+    if (data.get("context") or "").strip():
+        out.context = data["context"].strip()
     for backend, key in MODEL_CONFIG_KEYS.items():
         if (data.get(key) or "").strip():
             out.models[backend] = data[key].strip()

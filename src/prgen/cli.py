@@ -29,12 +29,15 @@ from prgen.config import (
 from prgen.defaults import (
     BACKENDS,
     DEFAULT_EFFORT,
+    DEFAULT_LANG,
     DEFAULT_MODELS,
     EFFORT_CHOICES,
+    LANG_CHOICES,
     MODEL_CONFIG_KEYS,
     PROVIDER_CHOICES,
     Backend,
     Effort,
+    Lang,
     ProviderChoice,
     default_models_help,
     gemini_supports_effort,
@@ -268,6 +271,29 @@ def run_interactive_config() -> int:
     elif raw_e != cur_e and not (not cur_e and raw_e == DEFAULT_EFFORT):
         updates["effort"] = raw_e
 
+    cur_l = (data.get("lang") or "").strip()
+    if cur_l not in LANG_CHOICES:
+        cur_l = ""
+    lang_choices = list(LANG_CHOICES)
+    if cur_l:
+        lang_choices = [*lang_choices, "-"]
+    console.print("[dim]Language of the PR title and description.[/dim]")
+    try:
+        raw_l = Prompt.ask(
+            "Language",
+            console=console,
+            choices=lang_choices,
+            default=cur_l or DEFAULT_LANG,
+        ).strip()
+    except (EOFError, KeyboardInterrupt):
+        console.print("\n[yellow]Aborted.[/yellow]")
+        return 1
+    if raw_l == "-":
+        if cur_l:
+            unsets.append("lang")
+    elif raw_l != cur_l and not (not cur_l and raw_l == DEFAULT_LANG):
+        updates["lang"] = raw_l
+
     chosen = updates.get("provider", "" if "provider" in unsets else cur_p)
     if chosen in BACKENDS:
         backend = cast(Backend, chosen)
@@ -419,6 +445,7 @@ def run_summarize(
     base: str,
     provider: ProviderChoice,
     effort: Effort,
+    lang: Lang,
     model: str | None,
     config_models: dict[Backend, str],
     context: str,
@@ -501,6 +528,7 @@ def run_summarize(
             additional_context=context,
             omitted_files=omitted,
             pr_template=pr_template,
+            lang=lang,
         )
 
         debug = HttpDebugLog() if verbose else None
@@ -508,7 +536,7 @@ def run_summarize(
             commit_count = commits.count("<commit-message")
             print(
                 f"prgen: provider={backend} model={model_id or 'default'} "
-                f"effort={_effort_label(backend, model_id, effort)}",
+                f"effort={_effort_label(backend, model_id, effort)} lang={lang}",
                 file=sys.stderr,
             )
             print(
@@ -609,7 +637,7 @@ app = typer.Typer(
     name="prgen",
     help=(
         "PR title and body from git diff and commits vs --base. "
-        "Optional defaults (base, provider, effort, <provider>_model): "
+        "Optional defaults (base, provider, effort, lang, context, <provider>_model): "
         "~/.config/prgen/config.json."
     ),
     invoke_without_command=True,
@@ -685,9 +713,16 @@ def _root(
         typer.Option(
             "--context",
             metavar="TEXT",
-            help="Extra context for the model (motivation, focus, tone).",
+            help="Extra context for the model (motivation, focus, tone). Config: context.",
         ),
     ] = "",
+    lang: Annotated[
+        Lang,
+        typer.Option(
+            "--lang",
+            help="Language of the PR title and description.",
+        ),
+    ] = DEFAULT_LANG,
     ollama_pull: Annotated[
         bool,
         typer.Option(
@@ -803,12 +838,17 @@ def _root(
         provider = cfg.provider
     if _option_from_default(ctx, "effort") and cfg.effort is not None:
         effort = cfg.effort
+    if _option_from_default(ctx, "lang") and cfg.lang is not None:
+        lang = cfg.lang
+    if _option_from_default(ctx, "context") and cfg.context is not None:
+        context = cfg.context
     raise typer.Exit(
         run_summarize(
             repo=repo,
             base=base,
             provider=provider,
             effort=effort,
+            lang=lang,
             model=model,
             config_models=cfg.models,
             context=context,

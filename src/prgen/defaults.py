@@ -16,6 +16,11 @@ EFFORT_CHOICES: tuple[str, ...] = ("low", "medium", "high")
 # Summarizing a diff is light work: low effort is faster and cheaper with little quality loss.
 DEFAULT_EFFORT: Effort = "low"
 
+# Output language for the PR title and description. "en" adds nothing to the prompt.
+Lang = Literal["en", "es", "fr"]
+LANG_CHOICES: tuple[str, ...] = ("en", "es", "fr")
+DEFAULT_LANG: Lang = "en"
+
 # Default model per backend. None = the backend has no default:
 #   ollama → you must choose a local model (--model or ollama_model);
 #   codex  → use the model from ~/.codex/config.toml.
