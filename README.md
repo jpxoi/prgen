@@ -84,16 +84,42 @@ with (for example a Claude Pro/Max or ChatGPT subscription). prgen needs no API 
 - `claude` runs `claude -p` with no tools and no saved session
 - `codex` runs `codex exec` in a read-only sandbox with an ephemeral session
 - both run in an empty temporary directory and receive the prompt on stdin
-- `claude` tiers: `default` → `sonnet`, `pro` → `opus`
-- `codex` ignores `--tier` and uses the model from `~/.codex/config.toml` unless you pass `--model`
+- `claude` defaults to `haiku`; `codex` uses the model from `~/.codex/config.toml`
 
 If `ANTHROPIC_API_KEY` is set in your environment, Claude Code uses it instead of your subscription.
 
-Ollama is always explicit:
+Ollama is never picked by `auto` and has no built-in default model, but both can be
+configured so plain `prgen` uses it:
 
-- use `--provider ollama`
-- also pass `--model <name>`
-- `--tier` presets do not apply to Ollama
+```bash
+prgen config set provider ollama
+prgen config set ollama_model llama3.1:8b
+```
+
+Or per run: `prgen --provider ollama --model llama3.1:8b`.
+
+## Models and reasoning effort
+
+Each provider has one default model. Override it per run with `--model`, or
+persistently with `<provider>_model` in the config:
+
+| Provider | Default model | Config key |
+| --- | --- | --- |
+| `openai` | `gpt-6-luna` | `openai_model` |
+| `gemini` | `gemini-4-hydrogen` | `gemini_model` |
+| `claude` | `haiku` | `claude_model` |
+| `codex` | from `~/.codex/config.toml` | `codex_model` |
+| `ollama` | none (required) | `ollama_model` |
+
+Model resolution: `--model` → `<provider>_model` → built-in default.
+
+`--effort low|medium|high` (default `low`, or `effort` in the config) sets one
+reasoning level for every provider. prgen sends it only when the model supports it
+and leaves it out otherwise (for example `gpt-4.1`, Gemini 2.5, or Ollama).
+`--verbose` shows the effort actually sent, or `n/a`.
+
+Writing a PR summary is light work, so `low` is usually enough. Try `medium` or `high`
+for large or mixed diffs.
 
 ## Quick Start
 
@@ -121,7 +147,7 @@ Claude Code or Codex (uses your CLI login):
 
 ```bash
 prgen --provider claude
-prgen --provider claude --tier pro
+prgen --provider claude --model sonnet --effort medium
 prgen --provider codex
 ```
 
@@ -156,14 +182,16 @@ Supported persisted keys:
 - `OLLAMA_HOST`
 - `base`
 - `provider`
-- `tier`
+- `effort`
+- `openai_model`, `gemini_model`, `ollama_model`, `claude_model`, `codex_model`
 
 Notes:
 
 - `OPENAI_API_KEY` and `GOOGLE_API_KEY` are treated as secrets
 - `OLLAMA_HOST` is not secret and is merged into the environment if set
-- `base`, `provider`, and `tier` are optional CLI defaults
-- `model` and `context` are not persisted in config
+- `base`, `provider`, `effort`, and the `<provider>_model` keys are optional CLI defaults
+- `context` is not persisted in config
+- the `tier` key from prgen 0.4 is ignored and dropped on the next write
 
 Examples:
 
@@ -174,7 +202,9 @@ prgen config set GOOGLE_API_KEY your-key
 prgen config set OLLAMA_HOST http://127.0.0.1:11434
 prgen config set base origin/main
 prgen config set provider ollama
-prgen config set tier pro
+prgen config set effort medium
+prgen config set claude_model sonnet
+prgen config set ollama_model llama3.1:8b
 prgen config unset OLLAMA_HOST
 prgen config show
 ```
@@ -194,28 +224,21 @@ Built-in defaults:
 | `--repo`, `-C` | current directory | Uses the current git repo unless you point elsewhere |
 | `--base` | `origin/main` | The ref must resolve locally |
 | `--provider` | `auto` | Prefers Gemini over OpenAI when both keys exist |
-| `--tier` | `default` | Used for OpenAI, Gemini, and Claude |
-| `--model` | unset | Overrides tier selection; required for Ollama; passed to `claude --model` / `codex -m` |
+| `--effort` | `low` | Sent only to models that support reasoning effort |
+| `--model` | provider default | Overrides `<provider>_model`; required for Ollama if `ollama_model` is unset |
 | `--context` | `none` | Extra text merged into the prompt |
 | `--pull` | `false` | Only relevant for Ollama |
 | `--verbose`, `-v` | `false` | Print usage, git size, and API response headers to stderr |
 
 Config-file defaults apply only when you omit the matching flag:
 
-- `base`
-- `provider`
-- `tier`
+- `base` → `--base`
+- `provider` → `--provider`
+- `effort` → `--effort`
+- `<provider>_model` → `--model`
 
-Explicit flags always win over the config file.
-
-Current model presets:
-
-- OpenAI `default`: `gpt-5-mini`
-- OpenAI `pro`: `gpt-5.4`
-- Gemini `default`: `gemini-3-flash-preview`
-- Gemini `pro`: `gemini-3.1-pro-preview`
-- Claude `default`: `sonnet`
-- Claude `pro`: `opus`
+Explicit flags always win over the config file. Default models are listed in
+[Models and reasoning effort](#models-and-reasoning-effort).
 
 ## Usage
 
@@ -240,8 +263,8 @@ prgen -C ~/src/my-project
 Override the model directly:
 
 ```bash
-prgen --provider openai --model gpt-5.4
-prgen --provider gemini --model gemini-3.1-pro-preview
+prgen --provider openai --model gpt-6.2-sol
+prgen --provider gemini --model gemini-4-carbon --effort high
 prgen --provider ollama --model mistral-small3.1
 ```
 
