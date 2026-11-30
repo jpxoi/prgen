@@ -10,6 +10,25 @@ def load_prompt_template() -> str:
     )
 
 
+# Added to the prompt only when lockfiles were left out of the diff.
+_OMITTED_FILES_SECTION = """
+These files also changed, but their contents were left out of the diff because they are \
+generated dependency lockfiles. Treat them only as a sign that dependencies were added, \
+removed, or updated (the manifest changes in the diff show which), and don't describe \
+their contents:
+
+<~~omitted-files~~>
+{files}
+</~~omitted-files~~>
+"""
+
+
+def _omitted_files_section(omitted_files: list[str] | None) -> str:
+    if not omitted_files:
+        return ""
+    return _OMITTED_FILES_SECTION.format(files=", ".join(omitted_files))
+
+
 def build_prompt(
     template: str,
     diff: str,
@@ -20,7 +39,7 @@ def build_prompt(
     prompt = (
         template.replace("{{DIFF}}", diff or "No diff provided.")
         .replace("{{COMMITS}}", commits or "No commits provided.")
-        .replace("{{OMITTED_FILES}}", ", ".join(omitted_files or []) or "none")
+        .replace("{{OMITTED_FILES_SECTION}}", _omitted_files_section(omitted_files))
         .replace("{{ADDITIONAL_CONTEXT}}", additional_context or "none")
     )
 

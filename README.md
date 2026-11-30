@@ -45,7 +45,7 @@ prgen --help
 
 `prgen` compares `HEAD` against a base ref, collects:
 
-- `git diff <base>...HEAD`
+- `git diff <base>...HEAD`, without dependency lockfiles (see below)
 - `git log <base>..HEAD`
 
 It sends that context to an LLM and prints:
@@ -54,6 +54,19 @@ It sends that context to an LLM and prints:
 - a PR description from `<body>...</body>`
 
 If the model does not return those tags, prgen prints the raw model output instead.
+
+### Lockfiles
+
+Dependency lockfiles are left out of the diff: they are large, generated, and the useful
+part (which dependency changed to which version) already shows up in the manifest diff
+(`pyproject.toml`, `package.json`, `Cargo.toml`, …). prgen only tells the model which
+lockfiles changed, by name and status (for example `uv.lock (modified)`), so it can
+mention a dependency update without reading the file.
+
+Left out, at any depth in the repo: `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`,
+`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`,
+`bun.lockb`, `Cargo.lock`, `go.sum`, `Gemfile.lock`, `composer.lock`, `Podfile.lock`,
+`pubspec.lock`, `mix.lock`, `flake.lock`, `gradle.lockfile`.
 
 ## Providers
 
@@ -287,6 +300,7 @@ prgen --verbose
 With `--verbose`, prgen prints to stderr:
 
 - provider, model, effort sent (or `n/a`), git base, commit count, and prompt size
+- lockfiles left out of the diff, if any
 - token usage (OpenAI / Gemini / Claude / Codex) or eval counts (Ollama)
 - HTTP status and useful response headers (rate limits, request id) for OpenAI, Gemini,
   and Ollama; the `claude` and `codex` CLIs make their own requests, so no headers are shown
