@@ -27,11 +27,17 @@ from prgen.config import (
     user_config_path,
 )
 from prgen.defaults import (
-    CLAUDE_CLI_MODELS,
+    BACKENDS,
+    DEFAULT_EFFORT,
+    DEFAULT_MODELS,
+    EFFORT_CHOICES,
+    MODEL_CONFIG_KEYS,
     PROVIDER_CHOICES,
-    ModelTier,
+    Backend,
+    Effort,
     ProviderChoice,
-    model_for_tier,
+    gemini_supports_effort,
+    openai_supports_effort,
 )
 from prgen.git_utils import (
     GitNotFoundError,
@@ -224,34 +230,59 @@ def run_interactive_config() -> int:
     else:
         updates["provider"] = raw_p
 
-    cur_t = (data.get("tier") or "").strip()
-    if cur_t not in ("default", "pro"):
-        cur_t = ""
-    prompt_t = cur_t if cur_t else "default"
-    tier_choices = ["default", "pro"]
-    if cur_t:
-        tier_choices = [*tier_choices, "-"]
+    cur_e = (data.get("effort") or "").strip()
+    if cur_e not in EFFORT_CHOICES:
+        cur_e = ""
+    effort_choices = list(EFFORT_CHOICES)
+    if cur_e:
+        effort_choices = [*effort_choices, "-"]
     console.print(
-        "[dim]Tier: preset model strength for OpenAI / Gemini / Claude (`--model` overrides).[/dim]"
+        "[dim]Reasoning effort: sent only to models that support it "
+        f"(default {DEFAULT_EFFORT}).[/dim]"
     )
     try:
-        raw_t = Prompt.ask(
-            "Model tier",
+        raw_e = Prompt.ask(
+            "Reasoning effort",
             console=console,
-            choices=tier_choices,
-            default=prompt_t,
-        )
+            choices=effort_choices,
+            default=cur_e or DEFAULT_EFFORT,
+        ).strip()
     except (EOFError, KeyboardInterrupt):
         console.print("\n[yellow]Aborted.[/yellow]")
         return 1
-    raw_t = raw_t.strip()
-    if raw_t == "-":
-        if cur_t:
-            unsets.append("tier")
-    elif raw_t == cur_t or (not cur_t and raw_t == "default"):
-        pass
+    if raw_e == "-":
+        if cur_e:
+            unsets.append("effort")
+    elif raw_e != cur_e and not (not cur_e and raw_e == DEFAULT_EFFORT):
+        updates["effort"] = raw_e
+
+    chosen = updates.get("provider", "" if "provider" in unsets else cur_p)
+    if chosen in BACKENDS:
+        backend = cast(Backend, chosen)
+        key = MODEL_CONFIG_KEYS[backend]
+        cur_m = (data.get(key) or "").strip()
+        builtin = DEFAULT_MODELS[backend]
+        if builtin:
+            console.print(f"[dim]Model for {backend}: empty = built-in default ({builtin}).[/dim]")
+        elif backend == "codex":
+            console.print("[dim]Model for codex: empty = model from ~/.codex/config.toml.[/dim]")
+        else:
+            console.print("[dim]Model for ollama: required (e.g. llama3.1:8b).[/dim]")
+        try:
+            raw_m = Prompt.ask(f"Model ({key})", console=console, default=cur_m).strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n[yellow]Aborted.[/yellow]")
+            return 1
+        if raw_m == "-":
+            if cur_m:
+                unsets.append(key)
+        elif raw_m and raw_m != cur_m:
+            updates[key] = raw_m
     else:
-        updates["tier"] = raw_t
+        console.print(
+            "[dim]Per-provider models: prgen config set <provider>_model <id> "
+            "(e.g. claude_model sonnet).[/dim]"
+        )
 
     if not unsets and not updates:
         console.print("\n[dim]No changes.[/dim]")
@@ -315,13 +346,25 @@ def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
     )
 
 
+def _effort_label(backend: str, model_id: str | None, effort: Effort) -> str:
+    """Effort actually sent, or n/a when the backend/model has no such setting."""
+    if backend in ("claude", "codex"):
+        return effort
+    if backend == "openai" and model_id and openai_supports_effort(model_id):
+        return effort
+    if backend == "gemini" and model_id and gemini_supports_effort(model_id):
+        return effort
+    return "n/a"
+
+
 def run_summarize(
     *,
     repo: Path | None,
     base: str,
     provider: ProviderChoice,
-    tier: ModelTier,
+    effort: Effort,
     model: str | None,
+    config_models: dict[Backend, str],
     context: str,
     ollama_pull_if_missing: bool,
     verbose: bool,
@@ -351,26 +394,16 @@ def run_summarize(
         print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
-    if provider == "ollama":
-        if model is None or not model.strip():
-            print(
-                "prgen: --provider ollama requires --model (for example llama3.1:8b). "
-                "Tier presets apply only to OpenAI and Gemini.",
-                file=sys.stderr,
-            )
-            return 1
-        model_id = model.strip()
-    elif model is not None:
-        model_id = model
-    elif backend == "claude":
-        model_id = CLAUDE_CLI_MODELS[tier]
-    elif backend == "codex":
-        model_id = ""  # use the model configured in ~/.codex/config.toml
-    else:
-        model_id = model_for_tier(
-            "openai" if backend == "openai" else "gemini",
-            tier,
+    model_id = (
+        (model or "").strip() or config_models.get(cast(Backend, backend)) or DEFAULT_MODELS[backend]
+    )
+    if backend == "ollama" and not model_id:
+        print(
+            "prgen: --provider ollama needs a model: pass --model (for example llama3.1:8b) "
+            "or run `prgen config set ollama_model <name>`.",
+            file=sys.stderr,
         )
+        return 1
 
     try:
         try:
@@ -400,7 +433,11 @@ def run_summarize(
         debug = HttpDebugLog() if verbose else None
         if verbose:
             commit_count = commits.count("<commit-message")
-            print(f"prgen: provider={backend} model={model_id or 'default'}", file=sys.stderr)
+            print(
+                f"prgen: provider={backend} model={model_id or 'default'} "
+                f"effort={_effort_label(backend, model_id, effort)}",
+                file=sys.stderr,
+            )
             print(
                 f"prgen: git base={base} commits={commit_count} "
                 f"diff_chars={len(diff)} prompt_chars={len(prompt)}",
@@ -416,7 +453,9 @@ def run_summarize(
 
                 cli_cls = ClaudeCliProvider if backend == "claude" else CodexCliProvider
                 with loading(model=model_id or f"{backend} (default model)"):
-                    output = cli_cls(model=model_id or None, debug=debug).generate(prompt)
+                    output = cli_cls(
+                        model=model_id or None, effort=effort, debug=debug
+                    ).generate(prompt)
             elif backend == "ollama":
                 from prgen.providers.ollama_provider import OllamaProvider
 
@@ -433,6 +472,7 @@ def run_summarize(
                         output = OpenAIProvider(
                             api_key=api_key,
                             model=model_id,
+                            effort=effort,
                             debug=debug,
                         ).generate(prompt)
                     else:
@@ -441,6 +481,7 @@ def run_summarize(
                         output = GeminiProvider(
                             api_key=api_key,
                             model=model_id,
+                            effort=effort,
                             debug=debug,
                         ).generate(prompt)
         except ImportError as exc:
@@ -483,7 +524,8 @@ app = typer.Typer(
     name="prgen",
     help=(
         "PR title and body from git diff and commits vs --base. "
-        "Optional defaults for --base, --provider, and --tier: ~/.config/prgen/config.json."
+        "Optional defaults (base, provider, effort, <provider>_model): "
+        "~/.config/prgen/config.json."
     ),
     invoke_without_command=True,
     no_args_is_help=False,
@@ -538,19 +580,22 @@ def _root(
             ),
         ),
     ] = "auto",
-    tier: Annotated[
-        ModelTier,
+    effort: Annotated[
+        Effort,
         typer.Option(
-            "--tier",
-            help="Cheaper/faster vs stronger models (OpenAI, Gemini, Claude).",
+            "--effort",
+            help="Reasoning effort; sent only to models that support it.",
         ),
-    ] = "default",
+    ] = DEFAULT_EFFORT,
     model: Annotated[
         str | None,
         typer.Option(
             "--model",
             metavar="ID",
-            help="Overrides --tier preset. Required when --provider ollama.",
+            help=(
+                "Model for the chosen provider (overrides <provider>_model in config and the "
+                "built-in default)."
+            ),
         ),
     ] = None,
     context: Annotated[
@@ -579,20 +624,25 @@ def _root(
 ) -> None:
     if ctx.invoked_subcommand is not None:
         return
-    cfg_base, cfg_provider, cfg_tier = read_cli_defaults_from_config()
-    if _option_from_default(ctx, "base") and cfg_base is not None:
-        base = cfg_base
-    if _option_from_default(ctx, "provider") and cfg_provider is not None:
-        provider = cfg_provider
-    if _option_from_default(ctx, "tier") and cfg_tier is not None:
-        tier = cfg_tier
+    try:
+        cfg = read_cli_defaults_from_config()
+    except ValueError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+    if _option_from_default(ctx, "base") and cfg.base is not None:
+        base = cfg.base
+    if _option_from_default(ctx, "provider") and cfg.provider is not None:
+        provider = cfg.provider
+    if _option_from_default(ctx, "effort") and cfg.effort is not None:
+        effort = cfg.effort
     raise typer.Exit(
         run_summarize(
             repo=repo,
             base=base,
             provider=provider,
-            tier=tier,
+            effort=effort,
             model=model,
+            config_models=cfg.models,
             context=context,
             ollama_pull_if_missing=ollama_pull,
             verbose=verbose,
