@@ -128,3 +128,60 @@ def get_commits(base: str = "origin/main", *, cwd: Path | None = None) -> str:
         ],
         cwd=cwd,
     )
+
+
+# Where GitHub looks for a default PR template, in the order prgen checks them.
+_PR_TEMPLATE_DIRS = (".github", "", "docs")
+_PR_TEMPLATE_NAMES = ("pull_request_template.md", "pull_request_template.txt")
+PR_TEMPLATE_MAX_CHARS = 10_000
+
+
+def _find_case_insensitive(directory: Path, names: tuple[str, ...]) -> Path | None:
+    if not directory.is_dir():
+        return None
+    wanted = {n.lower() for n in names}
+    for entry in sorted(directory.iterdir()):
+        if entry.is_file() and entry.name.lower() in wanted:
+            return entry
+    return None
+
+
+def find_pr_template(*, cwd: Path | None = None) -> tuple[str, str] | None:
+    """The repo's default pull request template as (relative path, text), or None.
+
+    Checks .github/, the repo root, and docs/ (case-insensitive), like GitHub. A
+    PULL_REQUEST_TEMPLATE/ folder is used only when it holds exactly one template, since
+    GitHub has no default among several.
+    """
+    root = Path(run_git_command(["rev-parse", "--show-toplevel"], cwd=cwd))
+    found: Path | None = None
+    for sub in _PR_TEMPLATE_DIRS:
+        found = _find_case_insensitive(root / sub, _PR_TEMPLATE_NAMES)
+        if found is not None:
+            break
+        folder = _find_case_insensitive_dir(root / sub, "pull_request_template")
+        if folder is not None:
+            templates = [
+                f for f in sorted(folder.iterdir()) if f.is_file() and f.suffix in (".md", ".txt")
+            ]
+            if len(templates) == 1:
+                found = templates[0]
+                break
+    if found is None:
+        return None
+    try:
+        text = found.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not text.strip():
+        return None
+    return str(found.relative_to(root)), text[:PR_TEMPLATE_MAX_CHARS]
+
+
+def _find_case_insensitive_dir(directory: Path, name: str) -> Path | None:
+    if not directory.is_dir():
+        return None
+    for entry in directory.iterdir():
+        if entry.is_dir() and entry.name.lower() == name:
+            return entry
+    return None

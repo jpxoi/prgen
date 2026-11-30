@@ -53,6 +53,7 @@ from prgen.git_utils import (
     GitNotFoundError,
     GitRefError,
     ensure_git_available,
+    find_pr_template,
     get_commits,
     get_diff,
     get_omitted_files,
@@ -469,6 +470,7 @@ def run_summarize(
         diff = get_diff(base, cwd=git_cwd)
         commits = get_commits(base, cwd=git_cwd)
         omitted = get_omitted_files(base, cwd=git_cwd)
+        pr_template = find_pr_template(cwd=git_cwd)
 
         if not diff and not commits and not omitted:
             print(
@@ -498,6 +500,7 @@ def run_summarize(
             commits=commits,
             additional_context=context,
             omitted_files=omitted,
+            pr_template=pr_template,
         )
 
         debug = HttpDebugLog() if verbose else None
@@ -515,6 +518,8 @@ def run_summarize(
             )
             if omitted:
                 print(f"prgen: lockfiles left out of diff: {', '.join(omitted)}", file=sys.stderr)
+            if pr_template is not None:
+                print(f"prgen: using PR template {pr_template[0]}", file=sys.stderr)
 
         try:
             if backend in ("claude", "codex"):
@@ -680,9 +685,9 @@ def _root(
         typer.Option(
             "--context",
             metavar="TEXT",
-            help="Extra text merged into the prompt.",
+            help="Extra context for the model (motivation, focus, tone).",
         ),
-    ] = "none",
+    ] = "",
     ollama_pull: Annotated[
         bool,
         typer.Option(
