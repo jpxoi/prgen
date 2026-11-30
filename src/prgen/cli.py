@@ -15,7 +15,7 @@ from rich.table import Table
 from rich.text import Text
 
 from prgen.about import AUTHOR, REPO_URL, package_version
-from prgen.api_errors import Backend, format_provider_error
+from prgen.api_errors import format_provider_error
 from prgen.config import (
     PersistedConfigKey,
     load_prgen_env,
@@ -302,7 +302,7 @@ def run_interactive_config() -> int:
     return 0
 
 
-def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
+def resolve_credentials(provider: ProviderChoice) -> tuple[Backend, str]:
     """Return (backend, api_key). Raises ValueError if misconfigured."""
     openai_key = os.getenv("OPENAI_API_KEY")
     google_key = os.getenv("GOOGLE_API_KEY")
@@ -329,7 +329,7 @@ def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
                 f"`{provider}` CLI not found on PATH (--provider {provider}). "
                 "Install it and log in first."
             )
-        return provider, ""
+        return cast(Backend, provider), ""
 
     if google_key:
         return "gemini", google_key
@@ -340,7 +340,7 @@ def resolve_credentials(provider: ProviderChoice) -> tuple[str, str]:
 
     for cli in ("claude", "codex"):
         if cli_available(cli):
-            return cli, ""
+            return cast(Backend, cli), ""
     raise ValueError(
         "No API keys configured and no `claude` / `codex` CLI found.\n\n" + _api_key_setup_hint()
     )
@@ -394,11 +394,7 @@ def run_summarize(
         print(f"prgen: {exc}", file=sys.stderr)
         return 1
 
-    model_id = (
-        (model or "").strip()
-        or config_models.get(cast(Backend, backend))
-        or DEFAULT_MODELS[backend]
-    )
+    model_id = (model or "").strip() or config_models.get(backend) or DEFAULT_MODELS[backend] or ""
     if backend == "ollama" and not model_id:
         print(
             "prgen: --provider ollama needs a model: pass --model (for example llama3.1:8b) "
@@ -491,8 +487,7 @@ def run_summarize(
             return 1
         except Exception as exc:
             print(
-                "prgen: "
-                + format_provider_error(exc, backend=cast(Backend, backend), verbose=verbose),
+                "prgen: " + format_provider_error(exc, backend=backend, verbose=verbose),
                 file=sys.stderr,
             )
             if debug is not None:
