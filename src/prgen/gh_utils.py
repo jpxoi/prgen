@@ -109,7 +109,7 @@ def _upstream(cwd: Path | None) -> tuple[bool, int]:
         return True, 0
 
 
-def _find_open_pr(head: str, cwd: Path | None) -> ExistingPr | None:
+def find_open_pr(head: str, cwd: Path | None) -> ExistingPr | None:
     proc = _run(["gh", "pr", "view", head, "--json", "number,url,state,title"], cwd=cwd)
     if proc.returncode != 0:
         if "no pull requests found" in _err(proc).lower():
@@ -151,7 +151,9 @@ def prepare_pr(base: str, opts: PrOptions, *, cwd: Path | None) -> PrTarget:
         hint = f"git push -u {remote} {head}" if not has_upstream else "git push"
         raise GhError(f"Branch {head!r} {what}. Push it first ({hint}) or pass --push.")
 
-    existing = _find_open_pr(head, cwd) if has_upstream else None
+    # Look it up even without an upstream: the branch may have been pushed from elsewhere
+    # (another clone, or without -u), and gh matches the PR by branch name.
+    existing = find_open_pr(head, cwd)
     return PrTarget(
         head=head,
         base=gh_base,

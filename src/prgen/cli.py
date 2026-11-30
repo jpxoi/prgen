@@ -48,6 +48,7 @@ from prgen.gh_utils import (
     PrOptions,
     PrTarget,
     create_pr,
+    find_open_pr,
     prepare_pr,
     push_branch,
     update_pr,
@@ -424,6 +425,22 @@ def _open_pr(target: PrTarget, title: str, body: str, opts: PrOptions, *, cwd: P
     try:
         if target.needs_push:
             push_branch(target, cwd=cwd)
+            if existing is None:
+                # A PR may have appeared since the checks (e.g. opened from another run).
+                existing = find_open_pr(target.head, cwd)
+                if existing is not None and not opts.yes:
+                    try:
+                        ok = Confirm.ask(
+                            f"PR #{existing.number} already exists for {target.head}. "
+                            "Update its title and description instead?",
+                            console=console,
+                            default=True,
+                        )
+                    except (EOFError, KeyboardInterrupt):
+                        ok = False
+                    if not ok:
+                        console.print(f"[yellow]No PR changes made.[/yellow] {existing.url}")
+                        return 0
         if existing is not None:
             url = update_pr(existing, title, body, opts, cwd=cwd)
             console.print(f"[green]Updated PR #{existing.number}[/green]")
