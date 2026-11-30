@@ -1,13 +1,14 @@
 from dataclasses import dataclass
 
-from prgen.defaults import GEMINI_MODELS
+from prgen.defaults import DEFAULT_MODELS, Effort, gemini_supports_effort
 from prgen.http_debug import HttpDebugLog, format_usage_line
 
 
 @dataclass
 class GeminiProvider:
     api_key: str
-    model: str = GEMINI_MODELS["default"]
+    model: str = DEFAULT_MODELS["gemini"] or ""
+    effort: Effort | None = None
     debug: HttpDebugLog | None = None
 
     def generate(self, prompt: str) -> str:
@@ -25,12 +26,19 @@ class GeminiProvider:
                 client_args={"event_hooks": {"response": [self.debug.add_httpx_response]}},
             )
 
+        thinking_config = None
+        if self.effort and gemini_supports_effort(self.model):
+            thinking_config = types.ThinkingConfig(
+                thinking_level=types.ThinkingLevel(self.effort.upper())
+            )
+
         client = genai.Client(api_key=self.api_key, http_options=http_options)
         response = client.models.generate_content(
             model=self.model,
             contents=prompt,
             config=types.GenerateContentConfig(
                 max_output_tokens=8192,
+                thinking_config=thinking_config,
             ),
         )
         if self.debug is not None:

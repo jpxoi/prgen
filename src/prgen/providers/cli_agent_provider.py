@@ -14,6 +14,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from prgen.defaults import Effort
 from prgen.http_debug import HttpDebugLog, format_usage_line
 
 DEFAULT_TIMEOUT_S = 600
@@ -59,6 +60,7 @@ class ClaudeCliProvider:
     """`claude -p` (Claude Code) with no tools and no session persistence."""
 
     model: str | None = None
+    effort: Effort | None = None
     debug: HttpDebugLog | None = None
     timeout: int = DEFAULT_TIMEOUT_S
 
@@ -77,6 +79,8 @@ class ClaudeCliProvider:
         ]
         if self.model:
             cmd += ["--model", self.model]
+        if self.effort:
+            cmd += ["--effort", self.effort]
 
         with tempfile.TemporaryDirectory(prefix="prgen-") as tmp:
             proc = _run(cmd, prompt, cwd=tmp, timeout=self.timeout)
@@ -115,6 +119,7 @@ class CodexCliProvider:
     """`codex exec` in a read-only sandbox, ephemeral session."""
 
     model: str | None = None
+    effort: Effort | None = None
     debug: HttpDebugLog | None = None
     timeout: int = DEFAULT_TIMEOUT_S
 
@@ -136,6 +141,8 @@ class CodexCliProvider:
             ]
             if self.model:
                 cmd += ["-m", self.model]
+            if self.effort:
+                cmd += ["-c", f'model_reasoning_effort="{self.effort}"']
             cmd.append("-")
 
             proc = _run(cmd, prompt, cwd=tmp, timeout=self.timeout)

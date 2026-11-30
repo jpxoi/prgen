@@ -395,7 +395,9 @@ def run_summarize(
         return 1
 
     model_id = (
-        (model or "").strip() or config_models.get(cast(Backend, backend)) or DEFAULT_MODELS[backend]
+        (model or "").strip()
+        or config_models.get(cast(Backend, backend))
+        or DEFAULT_MODELS[backend]
     )
     if backend == "ollama" and not model_id:
         print(
@@ -453,9 +455,9 @@ def run_summarize(
 
                 cli_cls = ClaudeCliProvider if backend == "claude" else CodexCliProvider
                 with loading(model=model_id or f"{backend} (default model)"):
-                    output = cli_cls(
-                        model=model_id or None, effort=effort, debug=debug
-                    ).generate(prompt)
+                    output = cli_cls(model=model_id or None, effort=effort, debug=debug).generate(
+                        prompt
+                    )
             elif backend == "ollama":
                 from prgen.providers.ollama_provider import OllamaProvider
 

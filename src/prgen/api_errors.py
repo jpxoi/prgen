@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from prgen.defaults import Backend
 from prgen.http_debug import response_header
-
 
 
 def _trim(msg: str, max_len: int = 220) -> str:

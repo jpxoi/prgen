@@ -1,13 +1,14 @@
 from dataclasses import dataclass
 
-from prgen.defaults import OPENAI_MODELS
+from prgen.defaults import DEFAULT_MODELS, Effort, openai_supports_effort
 from prgen.http_debug import HttpDebugLog, format_usage_line
 
 
 @dataclass
 class OpenAIProvider:
     api_key: str
-    model: str = OPENAI_MODELS["default"]
+    model: str = DEFAULT_MODELS["openai"] or ""
+    effort: Effort | None = None
     debug: HttpDebugLog | None = None
 
     def generate(self, prompt: str) -> str:
@@ -28,10 +29,14 @@ class OpenAIProvider:
 
         try:
             client = OpenAI(api_key=self.api_key, http_client=http_client)
+            extra = {}
+            if self.effort and openai_supports_effort(self.model):
+                extra["reasoning"] = {"effort": self.effort}
             response = client.responses.create(
                 model=self.model,
                 input=prompt,
                 max_output_tokens=8192,
+                **extra,
             )
             if self.debug is not None:
                 _record_openai_usage(self.debug, response)
