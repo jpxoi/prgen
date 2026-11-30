@@ -10,7 +10,7 @@ import typer
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt
+from rich.prompt import Confirm, Prompt
 from rich.table import Table
 from rich.text import Text
 
@@ -38,6 +38,15 @@ from prgen.defaults import (
     ProviderChoice,
     gemini_supports_effort,
     openai_supports_effort,
+)
+from prgen.gh_utils import (
+    GhError,
+    PrOptions,
+    PrTarget,
+    create_pr,
+    prepare_pr,
+    push_branch,
+    update_pr,
 )
 from prgen.git_utils import (
     GitNotFoundError,
@@ -357,6 +366,50 @@ def _effort_label(backend: str, model_id: str | None, effort: Effort) -> str:
     return "n/a"
 
 
+def _open_pr(target: PrTarget, title: str, body: str, opts: PrOptions, *, cwd: Path | None) -> int:
+    """Confirm, push if asked, then create or update the PR with gh."""
+    console = Console(stderr=True, highlight=False)
+    existing = target.existing
+    if existing is not None:
+        question = (
+            f"Update PR #{existing.number} ({existing.title}) with this title and description?"
+        )
+        if opts.draft:
+            console.print("[dim]--draft is ignored: the PR already exists.[/dim]")
+    else:
+        kind = "draft PR" if opts.draft else "PR"
+        where = "in the browser" if opts.web else "on GitHub"
+        question = f"Open {kind} {target.head} → {target.base} {where}?"
+    if target.needs_push:
+        question = f"Push {target.head} to {target.remote} first. {question}"
+
+    if not opts.yes:
+        try:
+            ok = Confirm.ask(question, console=console, default=True)
+        except (EOFError, KeyboardInterrupt):
+            ok = False
+        if not ok:
+            console.print("[yellow]No PR changes made.[/yellow]")
+            return 0
+
+    try:
+        if target.needs_push:
+            push_branch(target, cwd=cwd)
+        if existing is not None:
+            url = update_pr(existing, title, body, opts, cwd=cwd)
+            console.print(f"[green]Updated PR #{existing.number}[/green]")
+        else:
+            url = create_pr(target, title, body, opts, cwd=cwd)
+            if not opts.web:
+                console.print("[green]Created PR[/green]")
+    except GhError as exc:
+        print(f"prgen: {exc}", file=sys.stderr)
+        return 1
+    if url:
+        print(url)
+    return 0
+
+
 def run_summarize(
     *,
     repo: Path | None,
@@ -368,6 +421,7 @@ def run_summarize(
     context: str,
     ollama_pull_if_missing: bool,
     verbose: bool,
+    pr: PrOptions | None = None,
 ) -> int:
     try:
         ensure_git_available()
@@ -419,6 +473,20 @@ def run_summarize(
                 file=sys.stderr,
             )
             return 1
+
+        pr_target: PrTarget | None = None
+        if pr is not None:
+            if not pr.yes and not sys.stdin.isatty():
+                print(
+                    "prgen: --pr asks for confirmation; run it in a terminal or pass --yes.",
+                    file=sys.stderr,
+                )
+                return 1
+            try:
+                pr_target = prepare_pr(base, pr, cwd=git_cwd)
+            except GhError as exc:
+                print(f"prgen: {exc}", file=sys.stderr)
+                return 1
 
         template = load_prompt_template()
         prompt = build_prompt(
@@ -507,6 +575,15 @@ def run_summarize(
             body if has_parts else None,
             output,
         )
+
+        if pr is not None and pr_target is not None:
+            if not (summary and body):
+                print(
+                    "prgen: the model output has no <summary>/<body> tags; not opening a PR.",
+                    file=sys.stderr,
+                )
+                return 1
+            return _open_pr(pr_target, summary, body, pr, cwd=git_cwd)
 
         return 0
 
@@ -621,9 +698,92 @@ def _root(
             ),
         ),
     ] = False,
+    pr: Annotated[
+        bool,
+        typer.Option(
+            "--pr",
+            help="Create the GitHub PR with gh (or update the open one for this branch).",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
+    push: Annotated[
+        bool,
+        typer.Option(
+            "--push",
+            help="With --pr, push the branch if it isn't on the remote or has new commits.",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
+    draft: Annotated[
+        bool,
+        typer.Option(
+            "--draft",
+            help="With --pr, open the PR as a draft.",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
+    reviewer: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--reviewer",
+            metavar="LOGIN",
+            help="With --pr, request a review (repeatable or comma-separated).",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = None,
+    assignee: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--assignee",
+            metavar="LOGIN",
+            help="With --pr, assign someone; `me` assigns you (repeatable).",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = None,
+    web: Annotated[
+        bool,
+        typer.Option(
+            "--web",
+            help="With --pr, open GitHub's PR form in the browser, prefilled.",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            "-y",
+            help="With --pr, skip the confirmation prompt.",
+            rich_help_panel="Pull request (gh)",
+        ),
+    ] = False,
 ) -> None:
     if ctx.invoked_subcommand is not None:
         return
+    pr_only = {
+        "--push": push,
+        "--draft": draft,
+        "--reviewer": bool(reviewer),
+        "--assignee": bool(assignee),
+        "--web": web,
+        "--yes": yes,
+    }
+    used = [flag for flag, on in pr_only.items() if on]
+    if used and not pr:
+        print(f"prgen: {', '.join(used)} only work together with --pr.", file=sys.stderr)
+        raise typer.Exit(1)
+    pr_options = (
+        PrOptions(
+            push=push,
+            draft=draft,
+            web=web,
+            yes=yes,
+            reviewers=reviewer or [],
+            assignees=assignee or [],
+        )
+        if pr
+        else None
+    )
     try:
         cfg = read_cli_defaults_from_config()
     except ValueError as exc:
@@ -646,6 +806,7 @@ def _root(
             context=context,
             ollama_pull_if_missing=ollama_pull,
             verbose=verbose,
+            pr=pr_options,
         )
     )
 

@@ -289,6 +289,43 @@ With `--verbose`, prgen prints to stderr:
 
 Transport headers are omitted. Authorization values and API keys in URLs are redacted.
 
+## Open the Pull Request with `gh`
+
+With `--pr`, prgen creates the pull request with the [GitHub CLI](https://cli.github.com)
+using the generated title and description, or updates the open PR for the current branch.
+
+```bash
+prgen --pr                                   # create (or update) the PR, after confirming
+prgen --pr --push                            # push the branch first if needed
+prgen --pr --draft --reviewer ana --assignee me
+prgen --pr --web                             # open GitHub's PR form in the browser, prefilled
+prgen --pr --yes                             # no confirmation prompt (scripts / CI)
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--pr` | Create the PR, or update the open one for this branch |
+| `--push` | Push the branch if it isn't on the remote or has unpushed commits |
+| `--draft` | Open the PR as a draft (ignored when updating) |
+| `--reviewer LOGIN` | Request a review; repeatable or comma-separated |
+| `--assignee LOGIN` | Assign someone; `me` assigns you; repeatable or comma-separated |
+| `--web` | Open the prefilled form (or the updated PR) in the browser |
+| `--yes`, `-y` | Skip the confirmation prompt |
+
+How it works:
+
+- the checks run **before** the model is called, so a problem doesn't waste a generation:
+  `gh` installed and logged in, a branch checked out (not the base), `--base` is a branch
+- prgen never pushes on its own: if the branch isn't on the remote or has unpushed
+  commits, it stops and tells you to push, unless you pass `--push`
+- `--base origin/main` becomes `main` for GitHub
+- if the branch already has an open PR, prgen asks before replacing its title and
+  description (`gh pr edit`); reviewers and assignees are added, not replaced
+- the "Generated with prgen" footer is not added to the PR body
+- if the model didn't return `<summary>`/`<body>`, no PR is opened
+- without a terminal, `--pr` needs `--yes`
+- GitHub's web form can't prefill reviewers, so `--web` and `--reviewer` can't be combined
+
 ## Behavior Notes
 
 - prgen validates that `--base` resolves before generating anything
