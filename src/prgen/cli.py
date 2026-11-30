@@ -590,8 +590,8 @@ def _root(
             "--model",
             metavar="ID",
             help=(
-                "Model for the chosen provider (overrides <provider>_model in config and the "
-                "built-in default)."
+                "Overrides <provider>_model in config. Defaults: gpt-6-luna / "
+                "gemini-4-hydrogen / haiku / Codex config; required for ollama."
             ),
         ),
     ] = None,
@@ -615,7 +615,10 @@ def _root(
         typer.Option(
             "--verbose",
             "-v",
-            help="Print API response headers (rate limits, request id) to stderr.",
+            help=(
+                "Print provider, model, effort, token usage, and HTTP headers "
+                "(API providers only) to stderr."
+            ),
         ),
     ] = False,
 ) -> None:
